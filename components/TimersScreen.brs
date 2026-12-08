@@ -36,11 +36,13 @@ sub init()
     m.rowW = 1000
     m.task = invalid
     m.actionTask = invalid
+    watchInit("disp_title,start,stop,start_extra,stop_extra,enabled,pri,comment")
 end sub
 
 function activate(params as dynamic) as dynamic
     if m.searchText <> "" or m.searchOpen then endSearch()
     loadTimers()
+    startWatching()
     m.list.setFocus(true)
     return true
 end function
@@ -73,6 +75,42 @@ sub onTimersResponse()
 
     m.allTimers = res.timers
     applyView()
+end sub
+
+' ---------- Keeping the list current (see common/watch.brs) ----------
+
+sub reloadList()
+    loadTimers()
+end sub
+
+' A timer changed (res: its fields, from checkEntry). A timer that is
+' recording also sends a change every few seconds, so only reload when
+' something shown here is different.
+sub entryChecked(res as object)
+    v = res.v
+    st = toStr(v.sched_status)
+    upcoming = st = "scheduled" or st = "recording"
+    t = invalid
+    for each x in m.allTimers
+        if x.uuid = res.uuid then
+            t = x
+            exit for
+        end if
+    end for
+    if t = invalid then
+        if upcoming then queueReload()   ' new
+        return
+    end if
+    if not upcoming then
+        queueReload()   ' finished or removed
+        return
+    end if
+    en = true
+    bt = type(v.enabled)
+    if bt = "Boolean" or bt = "roBoolean" then en = v.enabled
+    pri = -1
+    if hasValue(v.pri) then pri = toInt(v.pri)
+    if st <> t.status or toStr(v.disp_title) <> t.title or toInt(v.start) <> t.start or toInt(v.Lookup("stop")) <> t.finish or toInt(v.start_extra) <> t.startExtra or toInt(v.stop_extra) <> t.stopExtra or en <> t.enabled or pri <> t.pri or toStr(v.comment) <> t.comment then queueReload()
 end sub
 
 ' Rebuilds the list from m.allTimers, filtered by the search text.
@@ -349,8 +387,6 @@ sub showScreenMenu()
         labels.Push("End search")
         m.screenActions.Push("endsearch")
     end if
-    labels.Push("Refresh")
-    m.screenActions.Push("refresh")
     showDialog("Timers", [], labels, onScreenMenu)
 end sub
 
@@ -365,8 +401,6 @@ sub onScreenMenu(idx as integer)
         startSearch()
     else if a = "endsearch" then
         endSearch()
-    else if a = "refresh" then
-        loadTimers()
     end if
 end sub
 

@@ -9,6 +9,7 @@
     <script type="text/brightscript" uri="pkg:/components/common/dialog.brs" />
     <script type="text/brightscript" uri="pkg:/components/common/listnav.brs" />
     <script type="text/brightscript" uri="pkg:/components/common/diskinfo.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/watch.brs" />
     <script type="text/brightscript" uri="pkg:/components/common/timeredit.brs" />
     <script type="text/brightscript" uri="pkg:/components/common/newtimer.brs" />
     <script type="text/brightscript" uri="pkg:/components/common/timepick.brs" />

@@ -22,6 +22,8 @@ sub init()
     m.detTrack = m.top.findNode("detTrack")
     m.detThumb = m.top.findNode("detThumb")
     m.detScroll = 0
+    m.recUuids = {}
+    watchInit("disp_title,filesize,playposition")
     m.lenTask = invalid
     m.lengths = invalid
     m.lenTries = 0
@@ -74,19 +76,60 @@ function activate(params as dynamic) as dynamic
     if k <> m.tmdbKey then m.imgFailed = {}   ' a new key may find more
     m.tmdbKey = k
     m.tmdbOn = k <> ""
-    refresh = false
-    if type(params) = "roAssociativeArray" then
-        t = type(params.refresh)
-        if t = "Boolean" or t = "roBoolean" then refresh = params.refresh
-    end if
-    if refresh then
-        loadRecordings()
-    else
-        refreshPositions()
-    end if
+    ' always up to date on entry; after that tvheadend's push messages (or,
+    ' without them, a reload each minute) keep it so
+    refreshPositions()
+    m.lenTries = 0
+    loadRecordings()
+    startWatching()
     m.list.setFocus(true)
     return true
 end function
+
+' ---------- Keeping the list current (see common/watch.brs) ----------
+
+sub reloadList()
+    loadRecordings()
+end sub
+
+' A recording entry changed (res: its fields, from checkEntry). It also
+' changes every few seconds while it is played or recorded, so only reload
+' when something shown here is different.
+sub entryChecked(res as object)
+    v = res.v
+    st = toStr(v.sched_status)
+    if st = "recording" or st = "scheduled" or st = "" then return   ' not in this list (yet)
+    r = invalid
+    if m.recUuids.DoesExist(res.uuid) then
+        for each x in m.allRecs
+            if x.uuid = res.uuid then
+                r = x
+                exit for
+            end if
+        end for
+    end if
+    newPos = toInt(v.playposition)
+    if r = invalid or r.title <> toStr(v.disp_title) or r.fileSize <> toNum(v.filesize) then
+        queueReload()   ' new here (just finished), or changed
+    else if r.playPos <> newPos then
+        ' only the resume point (it is being watched somewhere): update in place
+        r.playPos = newPos
+        content = m.list.content
+        if content <> invalid then
+            for i = 0 to content.getChildCount() - 1
+                c = content.getChild(i)
+                if c.rec.uuid = res.uuid then
+                    rec = c.rec
+                    rec.playPos = newPos
+                    c.rec = rec
+                    c.resumePos = resumePosition(rec)
+                    if i = m.list.itemFocused then onItemFocused()
+                    exit for
+                end if
+            end for
+        end if
+    end if
+end sub
 
 ' ---------- Loading ----------
 
@@ -190,10 +233,13 @@ sub onListResponse()
         return
     end if
     m.allRecs = res.recordings
+    m.recUuids = {}
+    for each r in m.allRecs
+        m.recUuids[r.uuid] = true
+    end for
     applyLengths(m.allRecs)   ' known ones straight away
-    m.lenTries = 0
     loadLengths()
-    forgetSharedPositionCache()   ' the server's positions are current now
+    forgetSharedPositionCache(m.allRecs)   ' the server has caught up with these
     applyView()
 end sub
 
@@ -402,7 +448,7 @@ sub updateAfterChange()
         if searching then
             m.message.text = "No recordings match " + Chr(34) + m.searchText + Chr(34) + "." + Chr(10) + "Press Back to clear the search."
         else
-            m.message.text = "No recordings found." + Chr(10) + "Press * to refresh."
+            m.message.text = "No recordings found."
         end if
         m.message.visible = true
     else
@@ -655,8 +701,6 @@ sub showOptions(sel = 0 as integer)
         labels.Push("Media info")
         m.menuActions.Push("mediainfo")
     end if
-    labels.Push("Refresh list")
-    m.menuActions.Push("refresh")
     labels.Push("Search...")
     m.menuActions.Push("search")
     if m.searchText <> "" then
@@ -686,9 +730,7 @@ sub backToOptions()
 end sub
 
 sub runAction(action as string, node as dynamic)
-    if action = "refresh" then
-        loadRecordings()
-    else if action = "search" then
+    if action = "search" then
         startSearch()
     else if action = "clearsearch" then
         clearSearch()

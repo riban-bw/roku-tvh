@@ -11,6 +11,10 @@ sub runTask()
     end if
 
     action = req.action
+    if action = "watch" then
+        watchServer(cfg)   ' runs until cancel; no response
+        return
+    end if
     if action = "list" then
         res = listRecordings(cfg)
     else if action = "delete" then
@@ -45,6 +49,8 @@ sub runTask()
         res = createTimer(cfg, req.conf)
     else if action = "setplaypos" then
         res = saveTimer(cfg, { uuid: req.uuid, playposition: req.pos })
+    else if action = "entrystatus" then
+        res = entryFields(cfg, req.uuid, req.fields)
     else if action = "nowinfo" then
         res = nowInfo(cfg)
     else if action = "image" then
@@ -366,6 +372,77 @@ end sub
 ' Recording storage, from the first message of a new comet (web UI push)
 ' mailbox: free and total space of the partition holding the recordings,
 ' and the space used by the recordings.
+'' ---------- Push messages (comet, as tvheadend's web interface uses) ----------
+' Sets m.top.event to:
+'   { kind: "up" }     connected (again)
+'   { kind: "down" }   no connection; retried every 30 s
+'   { kind: "dvr" }    a recording entry was created, changed or deleted
+'   { kind: "disk", free, used, total }   recording storage
+sub watchServer(cfg as object)
+    while not m.top.cancel
+        res = httpRequest(cfg, "GET", "/comet/poll", "")
+        json = invalid
+        if res.code = 200 then json = ParseJson(res.body)
+        if type(json) = "roAssociativeArray" and isStr(json.boxid) then
+            boxid = json.boxid
+            m.top.event = { kind: "up" }
+            cometMessages(json)
+            while not m.top.cancel
+                res = httpRequest(cfg, "POST", "/comet/poll", "boxid=" + boxid + "&immediate=0")
+                if res.code <> 200 then exit while
+                json = ParseJson(res.body)
+                if type(json) <> "roAssociativeArray" then exit while
+                cometMessages(json)
+            end while
+        end if
+        if m.top.cancel then return
+        m.top.event = { kind: "down" }
+        for i = 1 to 30
+            if m.top.cancel then return
+            sleep(1000)
+        end for
+    end while
+end sub
+
+sub cometMessages(json as object)
+    if type(json.messages) <> "roArray" then return
+    dvr = invalid
+    for each msg in json.messages
+        if type(msg) = "roAssociativeArray" then
+            cls = toStr(msg.notificationClass)
+            if cls = "dvrentry" then
+                if dvr = invalid then dvr = { kind: "dvr", added: false, changed: [] }
+                if type(msg.create) = "roArray" or type(msg.delete) = "roArray" then dvr.added = true
+                if type(msg.change) = "roArray" then dvr.changed.Append(msg.change)
+            end if
+            if msg.DoesExist("totaldiskspace") then
+                m.top.event = { kind: "disk", ok: true, free: toNum(msg.freediskspace), used: toNum(msg.useddiskspace), total: toNum(msg.totaldiskspace) }
+            end if
+        end if
+    end for
+    if dvr <> invalid then m.top.event = dvr
+end sub
+
+'' Some fields of a recording entry (fields: "a,b,c"), to tell whether a
+' change message means anything to a list: { ok, uuid, v: { field: value } }.
+function entryFields(cfg as object, uuid as string, fields as string) as object
+    res = httpRequest(cfg, "GET", "/api/idnode/load?list=" + fields + "&uuid=" + uuid, "")
+    if res.code <> 200 then return { ok: false, uuid: uuid, error: describeError(res) }
+    v = {}
+    json = ParseJson(res.body)
+    if type(json) = "roAssociativeArray" and type(json.entries) = "roArray" and json.entries.Count() > 0 then
+        e = json.entries[0]
+        if type(e.params) = "roArray" then
+            for each p in e.params
+                v[toStr(p.id)] = p.value
+            end for
+        else
+            v = e
+        end if
+    end if
+    return { ok: true, uuid: uuid, v: v }
+end function
+
 function diskSpace(cfg as object) as object
     res = httpRequest(cfg, "GET", "/comet/poll", "")
     if res.code <> 200 then return { ok: false, error: describeError(res) }
@@ -556,6 +633,7 @@ function mapEntry(e as object) as object
         streamFormat: fmt
         media: mediaDetails(e, start, stopTime, dur)
         image: recordingImage(e)
+        fileSize: toNum(e.filesize)
         playPos: toInt(e.playposition)   ' the server's shared resume point (seconds)
     }
 end function

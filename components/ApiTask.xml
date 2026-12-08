@@ -6,6 +6,9 @@
     <interface>
         <field id="request" type="assocarray" />
         <field id="response" type="assocarray" />
+        <!-- action "watch": tvheadend's push messages, one at a time, until cancel -->
+        <field id="event" type="assocarray" alwaysNotify="true" />
+        <field id="cancel" type="boolean" />
     </interface>
     <script type="text/brightscript" uri="pkg:/components/common/utils.brs" />
     <script type="text/brightscript" uri="pkg:/components/ApiTask.brs" />

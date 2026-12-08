@@ -37,7 +37,12 @@ end function
 sub onDiskResponse()
     res = m.diskTask.response
     m.diskTask = invalid
-    if not res.ok or res.total <= 0 then
+    showDiskSpace(res)
+end sub
+
+' res: { ok, free, used, total } (bytes); also from push messages.
+sub showDiskSpace(res as object)
+    if res.ok = false or res.total = invalid or res.total <= 0 then
         m.storage.text = ""
         m.diskTrack.visible = false
         m.diskUsed.visible = false

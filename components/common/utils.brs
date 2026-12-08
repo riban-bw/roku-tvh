@@ -161,11 +161,19 @@ sub clearPosition(uuid as string)
     end if
 end sub
 
-' The list has just been loaded from the server: its values are current.
-sub forgetSharedPositionCache()
+' The list has just been loaded from the server: forget the positions it
+' already has (a save still on its way is kept until the next load).
+sub forgetSharedPositionCache(recs as object)
     sec = CreateObject("roRegistrySection", "tvh_shared_pos")
-    for each k in sec.GetKeyList()
-        sec.Delete(k)
+    keys = sec.GetKeyList()
+    if keys.Count() = 0 then return
+    byUuid = {}
+    for each r in recs
+        byUuid[r.uuid] = r.playPos
+    end for
+    for each k in keys
+        p = byUuid[k]
+        if p = invalid or p.ToStr() = sec.Read(k) then sec.Delete(k)
     end for
     sec.Flush()
 end sub
