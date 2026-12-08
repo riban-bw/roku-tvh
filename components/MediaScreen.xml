@@ -5,6 +5,8 @@
 <component name="MediaScreen" extends="Group">
     <interface>
         <function name="activate" />
+        <!-- stop the music (before other playback starts) -->
+        <function name="stopAudio" />
         <!-- a video to play: { rec, start } as for the player -->
         <field id="playRequest" type="assocarray" alwaysNotify="true" />
         <field id="exitRequest" type="boolean" alwaysNotify="true" />
@@ -48,6 +50,26 @@
                 <Rectangle id="npFill" translation="[30,130]" width="0" height="8" color="0x2E9BFFFF" />
                 <Label id="npTime" translation="[30,146]" width="600" horizAlign="right" font="font:SmallestSystemFont" color="0xA8B3BFFF" />
             </Group>
+        </Group>
+
+        <!-- now playing, full screen (OK on the playing track) -->
+        <Group id="overlay" visible="false">
+            <Rectangle width="1920" height="1080" color="0x0B1118FF" />
+            <Rectangle translation="[150,170]" width="520" height="520" color="0x1F2C38FF" />
+            <Poster translation="[330,350]" width="160" height="160" opacity="0.15" uri="pkg:/images/home_music.png" />
+            <Poster id="ovArt" translation="[150,170]" width="520" height="520" loadDisplayMode="scaleToFit" />
+            <Label id="ovState" translation="[740,180]" width="1030" font="font:SmallBoldSystemFont" color="0x2E9BFFFF" />
+            <Label id="ovTitle" translation="[740,225]" width="1030" wrap="true" maxLines="2" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+            <Label id="ovArtist" translation="[740,380]" width="1030" font="font:MediumSystemFont" color="0xD8DEE4FF" />
+            <Label id="ovAlbum" translation="[740,430]" width="1030" font="font:MediumSystemFont" color="0xA8B3BFFF" />
+            <Label id="ovNext" translation="[740,520]" width="1030" font="font:SmallSystemFont" color="0x7F8C99FF" />
+            <Rectangle translation="[740,640]" width="1030" height="10" color="0x2A3642FF" />
+            <Rectangle id="ovFill" translation="[740,640]" width="0" height="10" color="0x2E9BFFFF" />
+            <Label id="ovPos" translation="[740,664]" width="500" font="font:SmallSystemFont" color="0xD8DEE4FF" />
+            <Label id="ovDur" translation="[1270,664]" width="500" horizAlign="right" font="font:SmallSystemFont" color="0xD8DEE4FF" />
+            <Rectangle translation="[0,770]" width="1920" height="130" color="0x000000A8" />
+            <Group id="ovButtons" translation="[0,782]" />
+            <Label id="ovLabel" translation="[0,868]" width="1920" horizAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
         </Group>
 
         <Label id="hint" translation="[90,1005]" width="1740" font="font:SmallestSystemFont" color="0x7F8C99FF" />

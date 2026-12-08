@@ -1,6 +1,10 @@
 ' Video and Music from a DLNA media server (see DlnaTask). Folders are shown
 ' as the server serves them; OK opens a folder, plays a video (in the
-' player) or plays a track here, followed by the rest of the folder.
+' player) or plays a track here, followed by the rest of the folder. Music
+' keeps playing after leaving (until other playback starts or * stops it).
+' On the playing track, OK opens the full-screen controls, Left/Right step
+' back/forward within it and Rewind/Fast Fwd go to the previous/next track.
+' Instant Replay goes to the playing track from anywhere in Music.
 
 sub init()
     m.list = m.top.findNode("list")
@@ -33,6 +37,24 @@ sub init()
     m.total = 0
     m.task = invalid
     m.playlist = []     ' tracks playing: items
+    m.playMap = []      ' list index (in the playing folder) of each of them
+    m.playFolder = []   ' the folder stack they were played from
+    m.playingUrl = ""
+    m.pendingFocus = -1
+    m.step = 30
+    m.overlay = m.top.findNode("overlay")
+    m.ovArt = m.top.findNode("ovArt")
+    m.ovState = m.top.findNode("ovState")
+    m.ovTitle = m.top.findNode("ovTitle")
+    m.ovArtist = m.top.findNode("ovArtist")
+    m.ovAlbum = m.top.findNode("ovAlbum")
+    m.ovNext = m.top.findNode("ovNext")
+    m.ovFill = m.top.findNode("ovFill")
+    m.ovPos = m.top.findNode("ovPos")
+    m.ovDur = m.top.findNode("ovDur")
+    m.ovButtons = m.top.findNode("ovButtons")
+    m.ovLabel = m.top.findNode("ovLabel")
+    m.ovOpen = false
     m.focusTarget = m.list
 end sub
 
@@ -44,6 +66,9 @@ function activate(params as dynamic) as dynamic
     same = m.server <> invalid and m.server.control = server.control and m.mode = newMode
     m.server = server
     m.mode = newMode
+    m.step = getConfig().skipFwd.ToInt()
+    if m.step <= 0 then m.step = 30
+    closeOverlay()
     if m.mode = "video" then
         m.artIcon.uri = "pkg:/images/home_video.png"
     else
@@ -65,6 +90,7 @@ function activate(params as dynamic) as dynamic
         m.stack.Peek().focus = m.list.itemFocused
         openFolder()
     end if
+    showNowPlaying()
     showHints()
     m.list.setFocus(true)
     return true
@@ -74,6 +100,7 @@ end function
 
 sub openFolder()
     top = m.stack.Peek()
+    m.pendingFocus = top.focus   ' applied once that far has loaded
     m.items = []
     m.total = 0
     m.list.content = CreateObject("roSGNode", "ContentNode")
@@ -106,6 +133,18 @@ sub onPage(evt as object)
         m.message.visible = true
         return
     end if
+    ' A folder holding just one folder (e.g. MiniDLNA's Folders > video when it
+    ' has several media folders): open that one in its place, so Back skips
+    ' the whole chain. The heading still shows the path.
+    if res.start = 0 and res.total = 1 and res.items.Count() = 1 and res.items[0].kind = "folder" then
+        child = res.items[0]
+        top = m.stack.Peek()
+        top.id = child.id
+        top.title = top.title + "  " + Chr(8250) + "  " + child.title
+        top.focus = 0
+        openFolder()
+        return
+    end if
     m.total = res.total
     content = m.list.content
     first = m.items.Count() = 0
@@ -120,9 +159,11 @@ sub onPage(evt as object)
     if first then
         m.message.visible = m.items.Count() = 0 and got >= m.total
         if m.message.visible then m.message.text = "Nothing here."
-        f = m.stack.Peek().focus
-        if f > 0 and f < m.items.Count() then m.list.jumpToItem = f
         onItemFocused()
+    end if
+    if m.pendingFocus > 0 and m.pendingFocus < m.items.Count() then
+        m.list.jumpToItem = m.pendingFocus
+        m.pendingFocus = -1
     end if
     showHeading()
     if res.items.Count() > 0 and got < m.total then loadPage(got)
@@ -205,6 +246,7 @@ end sub
 
 sub onItemFocused()
     showHeading()
+    showHints()
     it = focusedItem()
     if it = invalid then
         clearDetails()
@@ -252,7 +294,7 @@ sub onItemSelected()
     else if it.kind = "video" then
         playVideo(it)
     else if it.kind = "audio" then
-        playTracks(m.list.itemFocused)
+        if isPlaying(it) then openOverlay() else playTracks(m.list.itemFocused)
     end if
 end sub
 
@@ -313,6 +355,7 @@ end function
 ' Play the folder's tracks from the one at list index idx.
 sub playTracks(idx as integer)
     m.playlist = []
+    m.playMap = []
     root = CreateObject("roSGNode", "ContentNode")
     startAt = 0
     for i = 0 to m.items.Count() - 1
@@ -320,6 +363,7 @@ sub playTracks(idx as integer)
         if it.kind = "audio" and it.url <> "" then
             if i = idx then startAt = m.playlist.Count()
             m.playlist.Push(it)
+            m.playMap.Push(i)
             c = root.createChild("ContentNode")
             c.url = it.url
             c.title = it.title
@@ -328,6 +372,8 @@ sub playTracks(idx as integer)
         end if
     end for
     if m.playlist.Count() = 0 then return
+    m.playFolder = copyStack(m.stack)
+    m.playingUrl = m.playlist[startAt].url
     m.audio.control = "stop"
     m.audio.content = root
     m.audio.contentIsPlaylist = true
@@ -338,6 +384,14 @@ sub playTracks(idx as integer)
     showHints()
 end sub
 
+function copyStack(st as object) as object
+    out = []
+    for each f in st
+        out.Push({ id: f.id, title: f.title, focus: f.focus })
+    end for
+    return out
+end function
+
 function currentTrack() as dynamic
     if m.playlist.Count() = 0 then return invalid
     st = m.audio.state
@@ -347,10 +401,33 @@ function currentTrack() as dynamic
     return m.playlist[i]
 end function
 
+' Whether this list item is the track playing (or paused).
+function isPlaying(it as dynamic) as boolean
+    if it = invalid or it.kind <> "audio" then return false
+    cur = currentTrack()
+    return cur <> invalid and cur.url = it.url
+end function
+
+function focusOnPlaying() as boolean
+    return m.mode = "music" and isPlaying(focusedItem())
+end function
+
+' Whether the list shows the folder the music was played from.
+function inPlayFolder() as boolean
+    return m.playFolder.Count() > 0 and m.stack.Count() > 0 and m.playFolder.Peek().id = m.stack.Peek().id
+end function
+
+function stopAudio(params as dynamic) as dynamic
+    stopMusic()
+    return true
+end function
+
 sub stopMusic()
+    closeOverlay()
     if m.playlist.Count() = 0 then return
     m.audio.control = "stop"
     m.playlist = []
+    m.playingUrl = ""
     m.nowPlaying.visible = false
     refreshRows()
     showHints()
@@ -375,13 +452,43 @@ sub skipTrack(dir as integer)
     if m.audio.state = "paused" then m.audio.control = "resume"
 end sub
 
+' Step back (dir -1) or forward (dir 1) within the playing track.
+sub stepTrack(dir as integer)
+    cur = currentTrack()
+    if cur = invalid then return
+    target = Int(m.audio.position) + dir * m.step
+    dur = cur.duration
+    if dur <= 0 and m.audio.duration <> invalid then dur = Int(m.audio.duration)
+    if target < 0 then target = 0
+    if dur > 0 and target > dur - 2 then
+        skipTrack(1)   ' past the end: on to the next track
+        return
+    end if
+    m.audio.seek = target
+end sub
+
+' Instant Replay: show the playing track in the list (opening its folder).
+sub goToPlaying()
+    if m.mode <> "music" then return
+    cur = currentTrack()
+    if cur = invalid then return
+    idx = m.playMap[m.audio.contentIndex]
+    if inPlayFolder() and idx < m.items.Count() then
+        m.list.jumpToItem = idx
+        return
+    end if
+    m.stack = copyStack(m.playFolder)
+    m.stack.Peek().focus = idx
+    openFolder()
+end sub
+
 sub onAudioState()
     st = m.audio.state
-    if st = "finished" or st = "stopped" then
-        if st = "finished" then
-            m.playlist = []
-            m.nowPlaying.visible = false
-        end if
+    if st = "finished" then
+        m.playlist = []
+        m.playingUrl = ""
+        m.nowPlaying.visible = false
+        closeOverlay()
     else if st = "error" then
         m.npState.text = "Could not play: " + m.audio.errorMsg
     end if
@@ -390,7 +497,17 @@ sub onAudioState()
     showHints()
 end sub
 
+' The next track started: if the list was on the one before, follow it.
 sub onAudioIndex()
+    cur = currentTrack()
+    if cur <> invalid then
+        fi = focusedItem()
+        if fi <> invalid and fi.url = m.playingUrl and m.playingUrl <> cur.url and inPlayFolder() then
+            idx = m.playMap[m.audio.contentIndex]
+            if idx < m.items.Count() then m.list.jumpToItem = idx
+        end if
+        m.playingUrl = cur.url
+    end if
     showNowPlaying()
     refreshRows()
 end sub
@@ -411,7 +528,8 @@ sub showNowPlaying()
     if st = "paused" then label = "Paused"
     if st = "buffering" then label = "Loading"
     n = m.playlist.Count()
-    if n > 1 then label = label + "   " + Chr(183) + "   " + (m.audio.contentIndex + 1).ToStr() + " of " + n.ToStr()
+    idx = m.audio.contentIndex
+    if n > 1 then label = label + "   " + Chr(183) + "   " + (idx + 1).ToStr() + " of " + n.ToStr()
     m.npState.text = label
     m.npTitle.text = cur.title
     who = []
@@ -423,61 +541,191 @@ sub showNowPlaying()
     if p <> invalid then secs = Int(p)
     dur = cur.duration
     if dur <= 0 and m.audio.duration <> invalid then dur = Int(m.audio.duration)
+    f = 0
     if dur > 0 then
         f = secs / dur
         if f > 1 then f = 1
-        m.npFill.width = Int(600 * f)
         m.npTime.text = formatDuration(secs) + " / " + formatDuration(dur)
     else
-        m.npFill.width = 0
         m.npTime.text = formatDuration(secs)
     end if
+    m.npFill.width = Int(600 * f)
+    if not m.ovOpen then return
+    m.ovState.text = label
+    m.ovTitle.text = cur.title
+    m.ovArtist.text = cur.artist
+    a = cur.album
+    if cur.track > 0 then
+        if a <> "" then a = a + "   " + Chr(183) + "   "
+        a = a + "Track " + cur.track.ToStr()
+    end if
+    m.ovAlbum.text = a
+    if idx + 1 < n then m.ovNext.text = "Next:  " + m.playlist[idx + 1].title else m.ovNext.text = ""
+    if m.ovArt.uri <> cur.art then m.ovArt.uri = cur.art
+    m.ovFill.width = Int(1030 * f)
+    m.ovPos.text = formatDuration(secs)
+    if dur > 0 then m.ovDur.text = formatDuration(dur) + "   (-" + formatDuration(dur - secs) + ")" else m.ovDur.text = ""
+    updateOverlayButtons()
 end sub
+
+' ---------- Full-screen controls (like the video player's) ----------
+
+sub openOverlay()
+    if currentTrack() = invalid then return
+    m.ovDefs = [
+        { id: "prev", icon: "stepback", label: "Previous track" }
+        { id: "back", icon: "rewind", label: "Back " + m.step.ToStr() + " s" }
+        { id: "playpause", icon: "pause", label: "Pause" }
+        { id: "fwd", icon: "ffwd", label: "Forward " + m.step.ToStr() + " s" }
+        { id: "next", icon: "stepfwd", label: "Next track" }
+        { id: "stop", icon: "stop", label: "Stop" }
+    ]
+    m.ovButtons.removeChildrenIndex(m.ovButtons.getChildCount(), 0)
+    n = m.ovDefs.Count()
+    x0 = (1920 - (n * 100 - 20)) / 2
+    m.ovBg = []
+    m.ovIcon = []
+    for i = 0 to n - 1
+        g = m.ovButtons.createChild("Group")
+        g.translation = [x0 + i * 100, 0]
+        bg = g.createChild("Rectangle")
+        bg.width = 80
+        bg.height = 80
+        icon = g.createChild("Poster")
+        icon.translation = [12, 12]
+        icon.width = 56
+        icon.height = 56
+        icon.uri = "pkg:/images/ctl_" + m.ovDefs[i].icon + ".png"
+        m.ovBg.Push(bg)
+        m.ovIcon.Push(icon)
+    end for
+    m.ovIdx = 2
+    m.ovOpen = true
+    m.overlay.visible = true
+    m.overlay.setFocus(true)   ' its keys, not the list's
+    m.ovOpened = CreateObject("roTimespan")   ' the OK that opened it may arrive here too
+    showNowPlaying()
+    showHints()
+end sub
+
+sub closeOverlay()
+    if not m.ovOpen then return
+    m.ovOpen = false
+    m.overlay.visible = false
+    if m.top.visible then m.list.setFocus(true)
+    showHints()
+end sub
+
+sub updateOverlayButtons()
+    if not m.ovOpen then return
+    paused = m.audio.state = "paused"
+    for i = 0 to m.ovDefs.Count() - 1
+        d = m.ovDefs[i]
+        if d.id = "playpause" then
+            if paused then
+                m.ovIcon[i].uri = "pkg:/images/ctl_play.png"
+                d.label = "Play"
+            else
+                m.ovIcon[i].uri = "pkg:/images/ctl_pause.png"
+                d.label = "Pause"
+            end if
+        end if
+        if i = m.ovIdx then m.ovBg[i].color = "0x2E9BFFFF" else m.ovBg[i].color = "0xFFFFFF26"
+    end for
+    m.ovLabel.text = m.ovDefs[m.ovIdx].label
+end sub
+
+function onOverlayKey(key as string) as boolean
+    n = m.ovDefs.Count()
+    if key = "back" then
+        closeOverlay()
+    else if key = "left" then
+        m.ovIdx = (m.ovIdx + n - 1) mod n
+    else if key = "right" then
+        m.ovIdx = (m.ovIdx + 1) mod n
+    else if key = "OK" then
+        if m.ovOpened.TotalMilliseconds() < 400 then return true
+        id = m.ovDefs[m.ovIdx].id
+        if id = "prev" then
+            skipTrack(-1)
+        else if id = "back" then
+            stepTrack(-1)
+        else if id = "playpause" then
+            toggleMusic()
+        else if id = "fwd" then
+            stepTrack(1)
+        else if id = "next" then
+            skipTrack(1)
+        else if id = "stop" then
+            stopMusic()
+            return true
+        end if
+    else if key = "play" then
+        toggleMusic()
+    else if key = "rewind" then
+        skipTrack(-1)
+    else if key = "fastforward" then
+        skipTrack(1)
+    else if key = "replay" then
+        stepTrack(-1)
+    else if key = "options" then
+        stopMusic()
+        return true
+    end if
+    updateOverlayButtons()
+    return true   ' nothing reaches the list underneath
+end function
 
 ' ---------- Hints and keys ----------
 
 sub showHints()
+    if m.ovOpen then
+        showHint(m.hint, "{left}{right}  choose      OK  select      {play}  pause / resume      {rew}{fwd}  previous / next track      {replay}  back " + m.step.ToStr() + " s      {back}  close")
+        return
+    end if
     back = "{back}  Up a folder"
     if m.stack.Count() <= 1 then back = "{back}  Home"
-    if m.mode = "music" and m.playlist.Count() > 0 then
-        showHint(m.hint, "OK  Open / play      {play}  Pause / resume      {left}{right}  Previous / next track      {rew}{fwd}  Page      *  Stop      " + back)
-    else
+    if m.mode <> "music" or m.playlist.Count() = 0 then
         showHint(m.hint, "OK  Open / play      {rew}{fwd}  Page      " + back)
+    else if focusOnPlaying() then
+        showHint(m.hint, "OK  Controls      {play}  Pause / resume      {left}{right}  Back / forward " + m.step.ToStr() + " s      {rew}{fwd}  Previous / next track      " + back)
+    else
+        showHint(m.hint, "OK  Open / play      {play}  Pause / resume      {replay}  Go to playing track      {rew}{fwd}  Page      " + back)
     end if
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if m.ovOpen then return onOverlayKey(key)
+    music = m.mode = "music" and m.playlist.Count() > 0
+    onTrack = focusOnPlaying()
     if key = "back" then
         if m.stack.Count() > 1 then
             m.stack.Pop()
             openFolder()
             showHints()
         else
-            stopMusic()   ' music plays while you browse it, not elsewhere
-            m.top.exitRequest = true
+            m.top.exitRequest = true   ' the music plays on
         end if
         return true
     else if key = "play" then
-        if m.playlist.Count() > 0 then
-            toggleMusic()
-        else
-            onItemSelected()
-        end if
+        if music then toggleMusic() else onItemSelected()
         return true
     else if key = "options" then
         stopMusic()
         return true
+    else if key = "replay" then
+        goToPlaying()
+        return true
     else if key = "left" or key = "right" then
-        if m.playlist.Count() > 0 then
-            if key = "left" then skipTrack(-1) else skipTrack(1)
+        if onTrack then
+            if key = "left" then stepTrack(-1) else stepTrack(1)
         end if
         return true
-    else if key = "rewind" then
-        listPage(m.list, -1, 7)
-        return true
-    else if key = "fastforward" then
-        listPage(m.list, 1, 7)
+    else if key = "rewind" or key = "fastforward" then
+        dir = 1
+        if key = "rewind" then dir = -1
+        if onTrack then skipTrack(dir) else listPage(m.list, dir, 7)
         return true
     else if key = "up" or key = "down" then
         return listWrapKey(m.list, key)

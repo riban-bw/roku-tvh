@@ -209,19 +209,23 @@ Notes:
 
 | Key | Action |
 |---|---|
-| OK | Open a folder; play a video (offering to resume if you stopped part way); play a track, then the rest of the folder |
+| OK | Open a folder; play a video (offering to resume if you stopped part way); play a track, then the rest of the folder. On the track that is playing: open the music controls |
 | Play/Pause | Music: pause / resume. Otherwise the same as OK |
-| Left / Right | Music: previous / next track (Left restarts the track first if it is more than 5 seconds in) |
-| Rewind / Fast Fwd | Page up / page down |
-| ✱ (Options) | Stop the music |
-| Back | Up a folder; at the top, back to the home menu (stopping the music) |
+| Left / Right | On the playing track: back / forward by the step in Settings (default 30 s) |
+| Rewind / Fast Fwd | On the playing track: previous / next track (previous restarts the track first if it is more than 5 seconds in). Elsewhere: page up / page down |
+| Instant Replay | Go to the playing track, opening its folder if you have moved elsewhere |
+| Back | Up a folder; at the top, back to the home menu. Music keeps playing |
+
+The list follows the music to the next track when it was on the one playing. Music plays on after you leave Music, until a recording, live TV or a video starts, or you stop it.
+
+**Music controls** (OK on the playing track): a full-screen view of the track (album art, artist, album, track number, the next track and its position) with buttons like the video player's: previous track, back and forward by the step, pause/play, next track and **Stop**. Left/Right choose a button, OK presses it, Play/Pause pauses, Rewind/Fast Fwd change track, Instant Replay steps back, and Back closes it. While audio plays the Roku keeps ✱ for its own sound options, so stopping is done here.
 
 ## DLNA media server
 
 Settings → *DLNA media server* searches the network (SSDP) and lists the media servers that answer, with **Type an address...** (e.g. `192.168.1.245:8200`, or the full description URL; a bare address is taken as MiniDLNA's `/rootDesc.xml`) and **Off**.
 
 - **Video** and **Music** tiles appear on the home menu each time it is shown, if the server answers and has that kind of media: its top-level *Video* / *Music* folders (MiniDLNA keeps them in `2` and `1` even when it shows only one at the top). A folder with nothing in it is left out, so a MiniDLNA serving only music shows just **Music**.
-- Folders are shown as the server serves them (MiniDLNA: *Album*, *All Music*, *Artist*, *Folders*, *Genre*...). Long folders load in pages of 500, so they open at once. The side panel shows the album art, artist, album, track, length, size, year and format. Coming back from the home menu reopens the same folder, reloaded.
+- Folders are shown as the server serves them (MiniDLNA: *Album*, *All Music*, *Artist*, *Folders*, *Genre*...). A folder holding only one folder is skipped, opening that folder in its place (MiniDLNA's *Folders* adds one for each media folder, e.g. *Folders › video › Brian*); the heading shows the full path and Back skips the whole chain. Long folders load in pages of 500, so they open at once. The side panel shows the album art, artist, album, track, length, size, year and format. Coming back from the home menu reopens the same folder, reloaded.
 - **Videos** play in the normal player, straight from the media server (not through tvheadend or the MPEG-2 converter), so they must be in a format the Roku plays (MP4/MKV with H.264/HEVC, etc.). Resume points are kept on this Roku only.
 - **Music** plays in the Music view, with what is playing, its position and the track number in the folder at the bottom of the panel. It keeps playing while you browse other folders and stops when you leave Music.
 

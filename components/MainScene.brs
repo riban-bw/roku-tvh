@@ -147,6 +147,7 @@ end sub
 
 sub onPlayRequest()
     req = m.recordings.playRequest
+    m.media.callFunc("stopAudio", {})   ' music plays on until other playback starts
     m.playerReturn = "recordings"
     showOnly(m.player)
     m.player.callFunc("start", req)
@@ -173,6 +174,7 @@ sub endPip()
 end sub
 
 sub onEpgPlay()
+    m.media.callFunc("stopAudio", {})
     if m.pipMode then
         ' a channel picked in the picture-in-picture guide: tune it full screen
         req = m.epg.playRequest

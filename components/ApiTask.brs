@@ -616,7 +616,7 @@ function mapEntry(e as object) as object
     fmt = "ts"
     if Right(fn, 4) = ".mkv" then
         fmt = "mkv"
-    else if Right(fn, 4) = ".mp4" then
+    else if Right(fn, 4) = ".mp4" or Right(fn, 4) = ".m4v" or Right(fn, 4) = ".mov" then
         fmt = "mp4"
     end if
 
