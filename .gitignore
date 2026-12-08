@@ -1,0 +1,6 @@
+# build output (make)
+out/
+
+# Python
+__pycache__/
+*.pyc

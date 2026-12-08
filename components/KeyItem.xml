@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="KeyItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="onContentChange" />
+        <field id="focusPercent" type="float" onChange="onFocusChange" />
+        <field id="gridHasFocus" type="boolean" onChange="onFocusChange" />
+        <field id="width" type="float" />
+        <field id="height" type="float" />
+    </interface>
+    <script type="text/brightscript"><![CDATA[
+        sub init()
+            m.bg = m.top.findNode("bg")
+            m.label = m.top.findNode("label")
+            onFocusChange()
+        end sub
+
+        sub onContentChange()
+            c = m.top.itemContent
+            if c = invalid then return
+            m.label.text = c.title
+            if Len(c.title) > 1 then
+                m.label.font = "font:SmallestBoldSystemFont"
+            else
+                m.label.font = "font:MediumBoldSystemFont"
+            end if
+        end sub
+
+        sub onFocusChange()
+            if m.top.gridHasFocus and m.top.focusPercent > 0.5 then
+                m.bg.color = "0xE8ECF0FF"
+                m.label.color = "0x101820FF"
+            else
+                m.bg.color = "0x2A3642FF"
+                m.label.color = "0xD8DEE4FF"
+            end if
+        end sub
+    ]]></script>
+    <children>
+        <Rectangle id="bg" width="84" height="80" color="0x2A3642FF" />
+        <Label id="label" width="84" height="80" horizAlign="center" vertAlign="center" font="font:MediumBoldSystemFont" color="0xD8DEE4FF" />
+    </children>
+</component>

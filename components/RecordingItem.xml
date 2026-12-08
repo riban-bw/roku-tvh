@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="RecordingItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="onContentChange" />
+        <field id="focusPercent" type="float" onChange="onFocusChange" />
+        <field id="width" type="float" />
+        <field id="height" type="float" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/common/utils.brs" />
+    <script type="text/brightscript"><![CDATA[
+        sub init()
+            m.bg = m.top.findNode("bg")
+            m.accent = m.top.findNode("accent")
+            m.title = m.top.findNode("title")
+            m.meta = m.top.findNode("meta")
+            m.progBg = m.top.findNode("progBg")
+            m.prog = m.top.findNode("prog")
+            m.watched = m.top.findNode("watched")
+            m.observed = invalid
+        end sub
+
+        sub onContentChange()
+            c = m.top.itemContent
+            if m.observed <> invalid then m.observed.unobserveField("resumePos")
+            m.observed = c
+            if c = invalid then return
+            c.observeField("resumePos", "updateProgress")
+            r = c.rec
+            m.title.text = r.title
+            parts = []
+            if r.subtitle <> "" then parts.Push(r.subtitle)
+            if r.channel <> "" then parts.Push(r.channel)
+            d = formatDate(r.start)
+            if d <> "" then parts.Push(d)
+            l = formatLength(r.duration)
+            if l <> "" then parts.Push(l)
+            m.meta.text = parts.Join("  -  ")
+            updateProgress()
+        end sub
+
+        sub updateProgress()
+            c = m.top.itemContent
+            if c = invalid then return
+            secs = c.resumePos
+            dur = c.rec.duration
+            if secs > 0 and dur > 0 then
+                frac = secs / dur
+                if frac > 1 then frac = 1
+                m.prog.width = 940 * frac
+                m.progBg.visible = true
+                m.prog.visible = true
+                m.watched.text = formatDuration(secs)
+            else
+                m.progBg.visible = false
+                m.prog.visible = false
+                m.watched.text = ""
+            end if
+        end sub
+
+        sub onFocusChange()
+            m.bg.opacity = m.top.focusPercent
+            m.accent.opacity = m.top.focusPercent
+        end sub
+    ]]></script>
+    <children>
+        <Rectangle id="bg" width="1000" height="110" color="0x23384DFF" opacity="0" />
+        <Rectangle id="accent" width="8" height="110" color="0x2E9BFFFF" opacity="0" />
+        <Label id="title" translation="[30,14]" width="830" height="44" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+        <Label id="watched" translation="[860,18]" width="120" horizAlign="right" font="font:SmallestSystemFont" color="0x2E9BFFFF" />
+        <Label id="meta" translation="[30,58]" width="950" font="font:SmallSystemFont" color="0xA8B3BFFF" />
+        <Rectangle id="progBg" translation="[30,96]" width="940" height="6" color="0x3D4C5AFF" visible="false" />
+        <Rectangle id="prog" translation="[30,96]" width="0" height="6" color="0x2E9BFFFF" visible="false" />
+    </children>
+</component>

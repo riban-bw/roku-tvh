@@ -1,0 +1,327 @@
+' Shared helpers: registry, config, formatting. Included by every component.
+
+' ---------- Registry ----------
+
+function regRead(section as string, key as string, def as dynamic) as dynamic
+    sec = CreateObject("roRegistrySection", section)
+    if sec.Exists(key) then return sec.Read(key)
+    return def
+end function
+
+sub regWrite(section as string, key as string, value as string)
+    sec = CreateObject("roRegistrySection", section)
+    sec.Write(key, value)
+    sec.Flush()
+end sub
+
+sub regDelete(section as string, key as string)
+    sec = CreateObject("roRegistrySection", section)
+    if sec.Exists(key) then
+        sec.Delete(key)
+        sec.Flush()
+    end if
+end sub
+
+' ---------- Configuration ----------
+
+function configDefaults() as object
+    return {
+        host: ""
+        port: "9981"
+        user: ""
+        pass: ""
+        skipBack: "10"
+        skipFwd: "30"
+        liveProfile: ""
+        sortIgnore: "The, A, An"
+        mpeg2Proxy: "auto"
+    }
+end function
+
+function getConfig() as object
+    cfg = configDefaults()
+    for each k in cfg
+        cfg[k] = regRead("tvh_config", k, cfg[k])
+    end for
+    return cfg
+end function
+
+sub setConfigValue(key as string, value as string)
+    regWrite("tvh_config", key, value)
+end sub
+
+' Builds e.g. "http://192.168.1.10:9981" from the host/port settings.
+' A host that already includes a scheme is used as-is (port ignored), which
+' also allows a webroot such as "https://tvh.example.com/tvheadend".
+function tvhBaseUrl(cfg as object) as string
+    h = cfg.host.Trim()
+    if h = "" then return ""
+    if Instr(1, h, "://") > 0 then
+        base = h
+    else
+        base = "http://" + h
+        if Instr(1, h, ":") = 0 and cfg.port.Trim() <> "" then base = base + ":" + cfg.port.Trim()
+    end if
+    while Right(base, 1) = "/"
+        base = Left(base, Len(base) - 1)
+    end while
+    return base
+end function
+
+' Address of the MPEG-2 converter (proxy) service, or "" when turned off.
+' "auto" means the tvheadend server's host on port 9983.
+function proxyBaseUrl(cfg as object) as string
+    p = cfg.mpeg2Proxy.Trim()
+    if p = "" or LCase(p) = "off" then return ""
+    if LCase(p) = "auto" then
+        h = cfg.host.Trim()
+        i = Instr(1, h, "://")
+        if i > 0 then h = Mid(h, i + 3)
+        i = Instr(1, h, "/")
+        if i > 0 then h = Left(h, i - 1)
+        i = Instr(1, h, ":")
+        if i > 0 then h = Left(h, i - 1)
+        if h = "" then return ""
+        return "http://" + h + ":9983"
+    end if
+    base = p
+    if Instr(1, base, "://") = 0 then base = "http://" + base
+    while Right(base, 1) = "/"
+        base = Left(base, Len(base) - 1)
+    end while
+    if Instr(Instr(1, base, "://") + 3, base, ":") = 0 then base = base + ":9983"
+    return base
+end function
+
+' Remembered video type of a recording or channel: "mpeg2", "other" or ""
+' (not known yet). MPEG-2 plays through the converter proxy.
+function knownCodec(key as string) as string
+    return regRead("tvh_codec", key, "")
+end function
+
+sub rememberCodec(key as string, kind as string)
+    regWrite("tvh_codec", key, kind)
+end sub
+
+function basicAuthHeader(cfg as object) as string
+    ba = CreateObject("roByteArray")
+    ba.FromAsciiString(cfg.user + ":" + cfg.pass)
+    return "Basic " + ba.ToBase64String()
+end function
+
+' ---------- Resume positions ----------
+
+function getSavedPosition(uuid as string) as integer
+    v = regRead("tvh_positions", uuid, "")
+    if v = "" then return 0
+    return v.ToInt()
+end function
+
+sub savePosition(uuid as string, secs as integer)
+    regWrite("tvh_positions", uuid, secs.ToStr())
+end sub
+
+sub clearPosition(uuid as string)
+    regDelete("tvh_positions", uuid)
+end sub
+
+' ---------- Type helpers ----------
+
+function isStr(v as dynamic) as boolean
+    t = type(v)
+    return t = "String" or t = "roString"
+end function
+
+function toStr(v as dynamic) as string
+    if isStr(v) then return v
+    return ""
+end function
+
+'' Whole number from JSON / registry values. Int() works in single-precision
+' float, which is out by up to two minutes at today's epoch times, so
+' integers are passed through untouched.
+function toInt(v as dynamic) as integer
+    t = type(v)
+    if t = "Integer" or t = "roInt" or t = "roInteger" then return v
+    if isStr(v) then return v.Trim().ToInt()
+    if t = "Double" or t = "roDouble" or t = "LongInteger" or t = "roLongInteger" then
+        s = Str(v).Trim()
+        p = Instr(1, s, ".")
+        if p > 0 then s = Left(s, p - 1)
+        if Instr(1, s, "e") = 0 and Instr(1, s, "E") = 0 then return s.ToInt()
+    end if
+    return Int(toNum(v))
+end function
+
+function toNum(v as dynamic) as dynamic
+    t = type(v)
+    if t = "Integer" or t = "roInt" or t = "roInteger" or t = "LongInteger" or t = "roLongInteger" then return v
+    if t = "Float" or t = "roFloat" or t = "Double" or t = "roDouble" then return v
+    if isStr(v) then return Val(v)
+    return 0
+end function
+
+' ---------- Formatting ----------
+
+function pad2(n as integer) as string
+    if n < 10 then return "0" + n.ToStr()
+    return n.ToStr()
+end function
+
+' 3723 -> "1:02:03", 125 -> "2:05"
+function formatDuration(secs as dynamic) as string
+    s = toInt(secs)
+    if s < 0 then s = 0
+    h = Int(s / 3600)
+    mi = Int((s mod 3600) / 60)
+    se = s mod 60
+    if h > 0 then return h.ToStr() + ":" + pad2(mi) + ":" + pad2(se)
+    return mi.ToStr() + ":" + pad2(se)
+end function
+
+' 5400 -> "1h 30m", 1500 -> "25m"
+function formatLength(secs as dynamic) as string
+    s = toInt(secs)
+    if s <= 0 then return ""
+    mins = Int((s + 30) / 60)
+    h = Int(mins / 60)
+    mi = mins mod 60
+    if h > 0 then return h.ToStr() + "h " + pad2(mi) + "m"
+    return mi.ToStr() + "m"
+end function
+
+'' roDateTime in local time for an epoch (or now, for -1).
+function localTime(e = -1 as integer) as object
+    dt = CreateObject("roDateTime")
+    if e >= 0 then dt.FromSeconds(e)
+    dt.ToLocalTime()
+    return dt
+end function
+
+function formatDate(epoch as dynamic) as string
+    e = toInt(epoch)
+    if e <= 0 then return ""
+    dt = localTime(e)
+    return dt.AsDateString("short-month-short-weekday") + ", " + formatTime(e)
+end function
+
+' Local time of day, e.g. "8:05 PM"
+function formatTime(epoch as dynamic) as string
+    e = toInt(epoch)
+    if e <= 0 then return ""
+    dt = localTime(e)
+    h = dt.GetHours()
+    ampm = "AM"
+    if h >= 12 then ampm = "PM"
+    h12 = h mod 12
+    if h12 = 0 then h12 = 12
+    return h12.ToStr() + ":" + pad2(dt.GetMinutes()) + " " + ampm
+end function
+
+function nowSeconds() as integer
+    dt = CreateObject("roDateTime")
+    return dt.AsSeconds()
+end function
+
+function formatSize(bytes as dynamic) as string
+    b = toNum(bytes)
+    if b <= 0 then return ""
+    mb = b / 1048576.0
+    if mb >= 1024.0 * 1000 then return fmt1(mb / 1048576.0) + " TB"
+    if mb >= 1024 then
+        tenths = Int(mb / 1024.0 * 10 + 0.5)
+        return Int(tenths / 10).ToStr() + "." + (tenths mod 10).ToStr() + " GB"
+    end if
+    return Int(mb + 0.5).ToStr() + " MB"
+end function
+
+' Lines of text describing a recording, used by the info dialogs.
+function buildInfoLines(rec as object, secs as integer) as object
+    lines = []
+    if rec.subtitle <> "" then lines.Push(rec.subtitle)
+    meta = []
+    if rec.channel <> "" then meta.Push(rec.channel)
+    d = formatDate(rec.start)
+    if d <> "" then meta.Push(d)
+    if meta.Count() > 0 then lines.Push(meta.Join("  -  "))
+    meta = []
+    l = formatLength(rec.duration)
+    if l <> "" then meta.Push("Length " + l)
+    if rec.sizeText <> "" then meta.Push(rec.sizeText)
+    if meta.Count() > 0 then lines.Push(meta.Join("  -  "))
+    if secs > 0 then lines.Push("Stopped at " + formatDuration(secs) + " of " + formatDuration(rec.duration))
+    if rec.description <> "" then
+        lines.Push("")
+        lines.Push(rec.description)
+    end if
+    if lines.Count() = 0 then lines.Push("No further information.")
+    return lines
+end function
+
+function hasValue(v as dynamic) as boolean
+    t = type(v)
+    return t <> "Invalid" and t <> "roInvalid" and t <> "<uninitialized>"
+end function
+
+' Lines for the Media info view: tvheadend's details of the recording.
+function mediaInfoLines(rec as object) as object
+    lines = []
+    if rec.subtitle <> "" then lines.Push(rec.subtitle)
+    if type(rec.media) = "roArray" then
+        for each d in rec.media
+            lines.Push(d.k + ":  " + d.v)
+        end for
+    end if
+    if lines.Count() = 0 then lines.Push("No details available.")
+    return lines
+end function
+
+' x with one decimal place, e.g. 4.2
+function fmt1(x as dynamic) as string
+    tenths = Int(toNum(x) * 10 + 0.5)
+    return Int(tenths / 10).ToStr() + "." + (tenths mod 10).ToStr()
+end function
+
+' e.g. "Sunday 7 December 2026   11:42 PM"
+function formatClock() as string
+    months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    dt = localTime()
+    h = dt.GetHours()
+    ampm = "AM"
+    if h >= 12 then ampm = "PM"
+    h12 = h mod 12
+    if h12 = 0 then h12 = 12
+    return dt.GetWeekday() + " " + dt.GetDayOfMonth().ToStr() + " " + months[dt.GetMonth() - 1] + " " + dt.GetYear().ToStr() + "   " + h12.ToStr() + ":" + pad2(dt.GetMinutes()) + " " + ampm
+end function
+
+' Busy spinner beside a screen heading. Needs m.header (Label) and m.busy
+' (BusySpinner) in the calling component.
+sub setBusy(on as boolean)
+    if m.busy = invalid then return
+    if not on then
+        m.busy.control = "stop"
+        m.busy.visible = false
+        return
+    end if
+    placeBusy()
+    m.busy.visible = true
+    m.busy.control = "start"
+end sub
+
+' Puts the spinner just after the heading's text (the Label has a fixed
+' width, so measure the text with an unconstrained copy).
+sub placeBusy()
+    if m.busy = invalid or m.header = invalid then return
+    if m.measure = invalid then
+        m.measure = CreateObject("roSGNode", "Label")
+        m.measure.opacity = 0
+        m.top.appendChild(m.measure)
+    end if
+    m.measure.font = m.header.font
+    m.measure.text = m.header.text
+    w = m.measure.boundingRect().width
+    maxW = m.header.width
+    if maxW > 0 and w > maxW then w = maxW
+    t = m.header.translation
+    m.busy.translation = [t[0] + w + 24, t[1] + 6]
+end sub

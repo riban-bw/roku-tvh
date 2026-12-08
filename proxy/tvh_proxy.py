@@ -1,0 +1,399 @@
+#!/usr/bin/env python3
+"""MPEG-2 to H.264 proxy for the TVHeadend Recordings Roku app.
+
+Some Rokus cannot display MPEG-2 properly (small picture, green border).
+This service converts MPEG-2 recordings and live channels from tvheadend to
+H.264 + AAC on the fly, using the Raspberry Pi 4's hardware H.264 encoder
+(h264_v4l2m2m) and falling back to software (libx264) if that fails.
+Recordings are read straight from disk; live channels come from tvheadend.
+
+    GET /recording/<dvr uuid>?start=<seconds>
+    GET /channel/<channel uuid>
+    GET /info/recording/<dvr uuid>    {"codec": "mpeg2video"} etc.
+    GET /info/channel/<channel uuid>
+    GET /health
+
+To keep CPU use low, only MPEG-2 video is re-encoded (anything else is
+copied), audio is always copied, and the picture keeps its size: the 16:9
+shape is written into the H.264 stream instead of scaling (--scale to scale).
+Channel codecs are remembered in ~/.cache/tvh-proxy/channels.json.
+
+Clients log in with their tvheadend username and password (HTTP Basic);
+the proxy checks them against tvheadend, so no password is stored here.
+Only the Python standard library and ffmpeg/ffprobe are needed.
+"""
+import argparse
+import base64
+import hashlib
+import json
+import logging
+import os
+import re
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+log = logging.getLogger("tvh-proxy")
+ARGS = None
+UUID_RE = re.compile(r"^[0-9a-fA-F]{32}$")
+
+# credentials already checked against tvheadend: sha256(header) -> expiry
+_auth_ok = {}
+_auth_lock = threading.Lock()
+# file path -> probe result
+_file_info = {}
+# channel uuid -> probe result (kept on disk: probing a channel tunes it)
+_channel_info = {}
+_channel_lock = threading.Lock()
+CACHE_FILE = os.path.expanduser("~/.cache/tvh-proxy/channels.json")
+
+
+# ---------- tvheadend ----------
+
+def tvh_opener(user, password):
+    if not user:
+        return urllib.request.build_opener()
+    mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+    mgr.add_password(None, ARGS.tvh, user, password)
+    return urllib.request.build_opener(
+        urllib.request.HTTPDigestAuthHandler(mgr),
+        urllib.request.HTTPBasicAuthHandler(mgr))
+
+
+def tvh_get(opener, path, data=None, timeout=15):
+    body = urllib.parse.urlencode(data).encode() if data is not None else None
+    with opener.open(ARGS.tvh + path, data=body, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def recording_file(opener, uuid):
+    """Path of a finished recording's file, from tvheadend."""
+    try:
+        res = json.loads(tvh_get(opener, "/api/idnode/load", {"uuid": uuid}))
+        for e in res.get("entries", []):
+            if e.get("filename"):
+                return e["filename"]
+            for p in e.get("params", []):
+                if p.get("id") == "filename" and p.get("value"):
+                    return p["value"]
+    except (urllib.error.URLError, ValueError) as ex:
+        log.info("idnode/load failed for %s: %s", uuid, ex)
+    res = json.loads(tvh_get(opener, "/api/dvr/entry/grid_finished?limit=100000"))
+    for e in res.get("entries", []):
+        if e.get("uuid") == uuid:
+            return e.get("filename")
+    return None
+
+
+def channel_url(opener, uuid):
+    """A ticket URL for a live channel (no password on the ffmpeg command line)."""
+    text = tvh_get(opener, "/play/ticket/stream/channel/" + uuid + "?profile=pass")
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("http"):
+            if "profile=" not in line:
+                line += ("&" if "?" in line else "?") + "profile=pass"
+            return line
+    raise ValueError("tvheadend returned no stream URL")
+
+
+# ---------- ffmpeg ----------
+
+def probe(source, live=False):
+    """{"codec": ..., "sar": "16/11"} for the first video stream ({} if unknown)."""
+    cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0",
+           "-show_entries", "stream=codec_name,sample_aspect_ratio,display_aspect_ratio",
+           "-of", "json"]
+    if live:
+        cmd += ["-probesize", "2M", "-analyzeduration", "2M"]
+    try:
+        out = subprocess.run(cmd + [source], capture_output=True, text=True,
+                             timeout=25).stdout
+        streams = json.loads(out or "{}").get("streams", [])
+    except (subprocess.TimeoutExpired, ValueError):
+        return {}
+    if not streams:
+        return {}
+    st = streams[0]
+    sar = st.get("sample_aspect_ratio", "")
+    if not re.match(r"^\d+:\d+$", sar) or sar.startswith("0:"):
+        sar = ""
+    return {"codec": st.get("codec_name", ""), "sar": sar.replace(":", "/")}
+
+
+def file_info(path):
+    if path not in _file_info:
+        _file_info[path] = probe(path)
+    return _file_info[path]
+
+
+def load_channel_cache():
+    try:
+        with open(CACHE_FILE) as f:
+            _channel_info.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+
+
+def channel_info(opener, uuid, url=None):
+    with _channel_lock:
+        info = _channel_info.get(uuid)
+    if info:
+        return info
+    info = probe(url or channel_url(opener, uuid), live=True)
+    if info.get("codec"):
+        with _channel_lock:
+            _channel_info[uuid] = info
+            try:
+                os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
+                with open(CACHE_FILE, "w") as f:
+                    json.dump(_channel_info, f)
+            except OSError as ex:
+                log.warning("cannot save %s: %s", CACHE_FILE, ex)
+    return info
+
+
+def ffmpeg_cmd(source, info, start=0, live=False, software=False):
+    copy_video = info.get("codec") not in ("mpeg2video", None, "")
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
+           "-fflags", "+genpts+discardcorrupt",
+           "-analyzeduration", "3M", "-probesize", "3M"]
+    if start > 0:
+        cmd += ["-ss", str(start)]
+    if live:
+        cmd += ["-reconnect", "1", "-reconnect_streamed", "1"]
+    cmd += ["-i", source, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"]
+    if copy_video:
+        cmd += ["-c:v", "copy"]
+    else:
+        # deinterlace only interlaced frames (bwdif is the cheapest good one
+        # on the Pi); keep the size and mark the shape, or scale if asked
+        vf = "bwdif=mode=send_frame:parity=auto:deint=interlaced"
+        if ARGS.scale:
+            vf += ",scale=w='trunc(min(ih,720)*dar/2)*2':h='min(ih,720)',setsar=1"
+        cmd += ["-vf", vf + ",format=yuv420p"]
+        if software:
+            cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "film",
+                    "-crf", "22", "-maxrate", "4M", "-bufsize", "8M"]
+        else:
+            cmd += ["-c:v", "h264_v4l2m2m", "-b:v", ARGS.bitrate, "-g", "50"]
+        if not ARGS.scale:
+            # the hardware encoder writes square pixels; set the real shape
+            cmd += ["-bsf:v", "h264_metadata=sample_aspect_ratio=" + (info.get("sar") or "16/11")]
+    # the Roku plays the broadcast audio (MP2, AAC, AC-3) as it is
+    cmd += ["-c:a", "copy", "-progress", "pipe:2", "-nostats",
+            "-f", "mpegts", "-muxdelay", "0", "pipe:1"]
+    return cmd
+
+
+class Progress(threading.Thread):
+    """Reads ffmpeg's stderr: how much video it has written (seconds),
+    plus the last few error lines for the log."""
+
+    def __init__(self, pipe):
+        super().__init__(daemon=True)
+        self.pipe = pipe
+        self.seconds = 0.0
+        self.errors = []
+
+    def run(self):
+        for raw in self.pipe:
+            line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("out_time_us="):
+                try:
+                    self.seconds = int(line[12:]) / 1e6
+                except ValueError:
+                    pass
+            elif line and not re.match(r"^\w+=", line):   # not a progress line
+                self.errors = (self.errors + [line])[-5:]
+
+
+# ---------- HTTP ----------
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "tvh-mpeg2-proxy/1.0"
+
+    def log_message(self, fmt, *args):
+        log.info("%s %s", self.address_string(), fmt % args)
+
+    def send_text(self, code, text, extra=None):
+        body = (text + "\n").encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        self.close_connection = True
+
+    def credentials(self):
+        """(user, password) from the client's Basic header, checked against
+        tvheadend; None if they were refused (a 401 has been sent)."""
+        header = self.headers.get("Authorization", "")
+        user, password = "", ""
+        if header.lower().startswith("basic "):
+            try:
+                user, _, password = base64.b64decode(header[6:]).decode().partition(":")
+            except ValueError:
+                pass
+        key = hashlib.sha256(header.encode()).hexdigest()
+        with _auth_lock:
+            if _auth_ok.get(key, 0) > time.time():
+                return user, password
+        try:
+            tvh_get(tvh_opener(user, password), "/api/serverinfo", timeout=10)
+        except urllib.error.HTTPError as ex:
+            if ex.code in (401, 403):
+                self.send_text(401, "tvheadend login required",
+                               {"WWW-Authenticate": 'Basic realm="tvheadend proxy"'})
+                return None
+            raise
+        with _auth_lock:
+            _auth_ok[key] = time.time() + 600
+        return user, password
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        parts = [p for p in url.path.split("/") if p]
+        query = urllib.parse.parse_qs(url.query)
+        try:
+            if parts == ["health"]:
+                self.send_text(200, "ok")
+                return
+            info_req = len(parts) == 3 and parts[0] == "info"
+            if info_req:
+                parts = parts[1:]
+            if len(parts) != 2 or parts[0] not in ("recording", "channel") or not UUID_RE.match(parts[1]):
+                self.send_text(404, "not found")
+                return
+            creds = self.credentials()
+            if creds is None:
+                return
+            opener = tvh_opener(*creds)
+            if parts[0] == "recording":
+                path = recording_file(opener, parts[1])
+                if not path or not os.path.isfile(path):
+                    self.send_text(404, "recording file not found")
+                    return
+                info = file_info(path)
+                if info_req:
+                    self.send_json(info)
+                    return
+                try:
+                    start = max(0, int(float(query.get("start", ["0"])[0])))
+                except ValueError:
+                    start = 0
+                self.stream(path, info, start=start, label=os.path.basename(path))
+            else:
+                if info_req:
+                    self.send_json(channel_info(opener, parts[1]))
+                    return
+                url = channel_url(opener, parts[1])
+                info = channel_info(opener, parts[1], url)
+                if not info:
+                    info = {"codec": "mpeg2video"}   # could not probe: assume MPEG-2
+                self.stream(url, info, live=True, label="channel " + parts[1])
+        except (urllib.error.URLError, ValueError, OSError) as ex:
+            log.warning("request %s failed: %s", self.path, ex)
+            try:
+                self.send_text(502, "tvheadend request failed: %s" % ex)
+            except OSError:
+                pass
+
+    def send_json(self, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        self.close_connection = True
+
+    def stream(self, source, info, start=0, live=False, label=""):
+        copy_video = info.get("codec") not in ("mpeg2video", None, "")
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp2t")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        if self.command == "HEAD":
+            return
+        software = False
+        for attempt in range(2):
+            cmd = ffmpeg_cmd(source, info, start, live, software)
+            log.info("start %s at %ss (%s)", label, start,
+                     "copy" if copy_video else ("software" if software else "hardware"))
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            progress = Progress(proc.stderr)
+            progress.start()
+            sent = 0
+            began = None
+            try:
+                while True:
+                    # Recordings: stay at most --lead seconds ahead of real
+                    # time (the Roku would otherwise buffer minutes ahead,
+                    # keeping the CPU busy for video that may never be watched)
+                    if began is not None and not live:
+                        while progress.seconds - (time.monotonic() - began) > ARGS.lead:
+                            time.sleep(0.25)
+                    chunk = proc.stdout.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    if began is None:
+                        began = time.monotonic()
+                    sent += len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                log.info("client closed %s after %d KB", label, sent // 1024)
+            finally:
+                proc.kill()
+                proc.wait()
+                progress.join(timeout=2)
+                err = "\n".join(progress.errors)
+            if sent == 0 and not software and not copy_video:
+                # hardware encoder busy or missing: try software once
+                log.warning("hardware encode failed for %s: %s", label, err[-400:])
+                software = True
+                continue
+            if err:
+                log.info("ffmpeg: %s", err[-400:])
+            break
+
+
+def main():
+    global ARGS
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--port", type=int, default=9983)
+    p.add_argument("--bind", default="0.0.0.0")
+    p.add_argument("--tvh", default="http://127.0.0.1:9981", help="tvheadend web address")
+    p.add_argument("--bitrate", default="3M", help="H.264 bitrate for converted video")
+    p.add_argument("--lead", type=float, default=20,
+                   help="seconds of a recording to convert ahead of playback (default 20)")
+    p.add_argument("--scale", action="store_true",
+                   help="scale to square pixels (e.g. 1024x576) instead of marking the shape; uses more CPU")
+    ARGS = p.parse_args()
+    load_channel_cache()
+    ARGS.tvh = ARGS.tvh.rstrip("/")
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    server = ThreadingHTTPServer((ARGS.bind, ARGS.port), Handler)
+    server.daemon_threads = True
+    log.info("listening on %s:%d, tvheadend at %s", ARGS.bind, ARGS.port, ARGS.tvh)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

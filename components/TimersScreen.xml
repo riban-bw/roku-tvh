@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="TimersScreen" extends="Group">
+    <interface>
+        <function name="activate" />
+        <field id="navigate" type="string" alwaysNotify="true" />
+        <field id="exitRequest" type="boolean" alwaysNotify="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/common/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/dialog.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/listnav.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/diskinfo.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/timeredit.brs" />
+    <script type="text/brightscript" uri="pkg:/components/TimersScreen.brs" />
+    <children>
+        <Rectangle width="1920" height="1080" color="0x101820FF" />
+        <Label id="header" translation="[90,50]" width="1040" text="Timers" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+        <BusySpinner id="busy" visible="false" spinInterval="1" />
+
+        <Group id="scrollBar" translation="[1115,140]" visible="false">
+            <Rectangle id="scrollTrack" width="10" height="830" color="0x2A3642FF" />
+            <Rectangle id="scrollThumb" width="10" height="830" color="0x2E9BFFFF" />
+        </Group>
+        <MarkupList id="list"
+            translation="[90,140]"
+            itemComponentName="ListItem"
+            itemSize="[1000,110]"
+            itemSpacing="[0,10]"
+            numRows="7"
+            drawFocusFeedback="false"
+            vertFocusAnimationStyle="floatingFocus" />
+        <Label id="message" translation="[90,400]" width="1000" wrap="true" horizAlign="center" font="font:MediumSystemFont" color="0xA8B3BFFF" />
+
+        <Group id="details" translation="[1170,140]">
+            <Rectangle width="660" height="830" color="0x18242FFF" />
+            <LayoutGroup translation="[30,30]" layoutDirection="vert" itemSpacings="[18]">
+                <Label id="detTitle" width="600" wrap="true" maxLines="3" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+                <Label id="detSub" width="600" wrap="true" maxLines="2" font="font:SmallBoldSystemFont" color="0xD8DEE4FF" />
+                <Label id="detMeta" width="600" wrap="true" maxLines="6" lineSpacing="6" font="font:SmallSystemFont" color="0xA8B3BFFF" />
+                <Label id="detDesc" width="600" wrap="true" maxLines="7" font="font:SmallSystemFont" color="0xD8DEE4FF" />
+            </LayoutGroup>
+            <Rectangle translation="[30,680]" width="600" height="2" color="0x2A3642FF" />
+            <Label id="totals" translation="[30,696]" width="600" font="font:SmallestSystemFont" color="0xA8B3BFFF" />
+            <Label id="storage" translation="[30,736]" width="600" font="font:SmallestSystemFont" color="0xA8B3BFFF" />
+            <Rectangle id="diskTrack" translation="[30,780]" width="600" height="12" color="0x2A3642FF" visible="false" />
+            <Rectangle id="diskUsed" translation="[30,780]" width="0" height="12" color="0x2E9BFFFF" visible="false" />
+        </Group>
+
+        <!-- live search: replaces the details panel while the keyboard has focus -->
+        <Group id="searchPanel" translation="[1170,140]" visible="false">
+            <Rectangle width="660" height="830" color="0x18242FFF" />
+            <Label translation="[30,24]" width="600" text="Search timers" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+            <Label translation="[30,72]" width="600" text="Results update as you type" font="font:SmallestSystemFont" color="0xA8B3BFFF" />
+            <SearchKeyboard id="searchKb" translation="[63,120]" />
+        </Group>
+        <Timer id="searchTimer" duration="0.3" repeat="false" />
+        <Label id="hint" translation="[90,1005]" width="1740" font="font:SmallestSystemFont" color="0x7F8C99FF"
+            text="OK  Edit / cancel timer      Rew/Fwd  Page      *  Menu, search      Back  Home" />
+    </children>
+</component>

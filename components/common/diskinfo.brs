@@ -1,0 +1,37 @@
+' Recording storage line and bar, shared by the Recordings and Timers
+' screens. Needs nodes storage, diskTrack and diskUsed (600 wide).
+
+sub initDiskInfo()
+    m.storage = m.top.findNode("storage")
+    m.diskTrack = m.top.findNode("diskTrack")
+    m.diskUsed = m.top.findNode("diskUsed")
+    m.diskTask = invalid
+end sub
+
+sub loadDiskSpace()
+    if m.diskTask <> invalid then return
+    m.diskTask = CreateObject("roSGNode", "ApiTask")
+    m.diskTask.observeField("response", "onDiskResponse")
+    m.diskTask.request = { action: "diskspace", cfg: getConfig() }
+    m.diskTask.control = "RUN"
+end sub
+
+sub onDiskResponse()
+    res = m.diskTask.response
+    m.diskTask = invalid
+    if not res.ok or res.total <= 0 then
+        m.storage.text = ""
+        m.diskTrack.visible = false
+        m.diskUsed.visible = false
+        return
+    end if
+    m.storage.text = "Disk: recordings " + formatSize(res.used) + "  " + Chr(183) + "  " + formatSize(res.free) + " free of " + formatSize(res.total)
+    frac = 1 - res.free / res.total   ' everything on the disk, not just recordings
+    if frac < 0 then frac = 0
+    if frac > 1 then frac = 1
+    m.diskUsed.width = 600 * frac
+    m.diskUsed.color = "0x2E9BFFFF"
+    if frac > 0.9 then m.diskUsed.color = "0xFF5A5AFF"
+    m.diskTrack.visible = true
+    m.diskUsed.visible = true
+end sub

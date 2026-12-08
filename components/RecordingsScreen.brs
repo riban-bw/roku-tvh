@@ -1,0 +1,600 @@
+sub init()
+    m.list = m.top.findNode("list")
+    m.count = m.top.findNode("count")
+    m.totals = m.top.findNode("totals")
+    initDiskInfo()
+    m.busy = m.top.findNode("busy")
+    m.busy.poster.uri = "pkg:/images/spinner.png"
+    m.busy.poster.width = 48
+    m.busy.poster.height = 48
+    m.details = m.top.findNode("details")
+    m.searchPanel = m.top.findNode("searchPanel")
+    m.searchKb = m.top.findNode("searchKb")
+    m.searchKb.observeField("text", "onSearchTyped")
+    m.searchTimer = m.top.findNode("searchTimer")
+    m.searchTimer.observeField("fire", "onSearchTimer")
+    m.searchOpen = false
+    m.hint = m.top.findNode("hint")
+    m.normalHint = m.hint.text
+    m.message = m.top.findNode("message")
+    m.details = m.top.findNode("details")
+    m.detTitle = m.top.findNode("detTitle")
+    m.detSub = m.top.findNode("detSub")
+    m.detMeta = m.top.findNode("detMeta")
+    m.detDesc = m.top.findNode("detDesc")
+
+    m.list.observeField("itemFocused", "onItemFocused")
+    m.list.observeField("itemSelected", "onItemSelected")
+
+    m.header = m.top.findNode("header")
+    m.scrollBar = m.top.findNode("scrollBar")
+    m.scrollThumb = m.top.findNode("scrollThumb")
+    m.scrollTrackHeight = 830
+    m.visibleRows = m.list.numRows
+    m.topIndex = 0
+    m.focusTarget = m.list
+    m.menuSel = 0
+    m.task = invalid
+    m.allRecs = []
+    m.searchText = ""
+    m.sortMode = regRead("tvh_config", "sort", "newest")
+    m.details.visible = false
+end sub
+
+' ---------- Public ----------
+
+function activate(params as dynamic) as dynamic
+    refresh = false
+    if type(params) = "roAssociativeArray" then
+        t = type(params.refresh)
+        if t = "Boolean" or t = "roBoolean" then refresh = params.refresh
+    end if
+    if refresh then
+        loadRecordings()
+    else
+        refreshPositions()
+    end if
+    m.list.setFocus(true)
+    return true
+end function
+
+' ---------- Loading ----------
+
+sub loadRecordings()
+    if m.task <> invalid then return
+    if m.list.content = invalid or m.list.content.getChildCount() = 0 then
+        m.message.text = "Loading recordings..."
+        m.message.visible = true
+    end if
+    setBusy(true)   ' spinner beside the heading; the list stays readable
+    m.task = CreateObject("roSGNode", "ApiTask")
+    m.task.observeField("response", "onListResponse")
+    m.task.request = { action: "list", cfg: getConfig() }
+    m.task.control = "RUN"
+    loadDiskSpace()
+end sub
+
+' ---------- Totals and storage ----------
+
+' Total time and count of all recordings (and of the matches when searching).
+sub updateTotals()
+    total = 0
+    for each r in m.allRecs
+        total = total + r.duration
+    end for
+    t = "All " + m.allRecs.Count().ToStr() + " recordings: " + totalTime(total)
+    if m.searchText <> "" then
+        t = "All " + m.allRecs.Count().ToStr() + ": " + formatLength(total)
+        found = 0
+        content = m.list.content
+        if content <> invalid then
+            for i = 0 to content.getChildCount() - 1
+                found = found + content.getChild(i).rec.duration
+            end for
+        end if
+        n = 0
+        if content <> invalid then n = content.getChildCount()
+        t = "Matches " + n.ToStr() + ": " + formatLength(found) + "  " + Chr(183) + "  " + t
+    end if
+    m.totals.text = t
+end sub
+
+function totalTime(secs as integer) as string
+    if secs <= 0 then return "0m"
+    t = formatLength(secs)
+    if secs >= 48 * 3600 then t = t + " (" + fmt1(secs / 86400.0) + " days)"
+    return t
+end function
+
+sub onListResponse()
+    res = m.task.response
+    m.task = invalid
+    setBusy(false)
+    if not res.ok then
+        m.message.text = "Could not load recordings." + Chr(10) + res.error
+        m.message.visible = true
+        showDialog("Connection problem", [res.error, "", "Server: " + tvhBaseUrl(getConfig())], ["Retry", "Settings", "Cancel"], onLoadErrorChoice)
+        return
+    end if
+    m.allRecs = res.recordings
+    applyView()
+end sub
+
+' ---------- Sort / search view ----------
+
+function sortModes() as object
+    return [
+        { id: "newest", label: "Newest first" }
+        { id: "oldest", label: "Oldest first" }
+        { id: "title", label: "Title A-Z" }
+        { id: "titledesc", label: "Title Z-A" }
+        { id: "channel", label: "Channel" }
+        { id: "longest", label: "Longest first" }
+        { id: "shortest", label: "Shortest first" }
+    ]
+end function
+
+function sortLabel(id as string) as string
+    for each s in sortModes()
+        if s.id = id then return s.label
+    end for
+    return "Newest first"
+end function
+
+function matchesSearch(r as object, q as string) as boolean
+    for each f in [r.title, r.subtitle, r.channel, r.description]
+        if Instr(1, LCase(f), q) > 0 then return true
+    end for
+    return false
+end function
+
+' Rebuilds the list from m.allRecs using the current search text and sort
+' order, keeping the focused recording focused where possible.
+sub applyView()
+    prevUuid = ""
+    node = currentNode()
+    if node <> invalid then prevUuid = node.rec.uuid
+
+    q = LCase(m.searchText.Trim())
+    recs = []
+    for each r in m.allRecs
+        if q = "" or matchesSearch(r, q) then recs.Push(r)
+    end for
+
+    ' SortBy is stable, so sort by the tie-breaker first
+    mode = m.sortMode
+    if mode = "oldest" then
+        recs.SortBy("start")
+    else if mode = "title" or mode = "titledesc" then
+        ' episodes of the same title in broadcast order (oldest first)
+        words = sortIgnoreWords()
+        for each r in recs
+            r.sortTitle = titleSortKey(r.title, words)
+        end for
+        recs.SortBy("start")
+        if mode = "title" then recs.SortBy("sortTitle", "i") else recs.SortBy("sortTitle", "ir")
+    else if mode = "channel" then
+        recs.SortBy("start", "r")
+        recs.SortBy("channel", "i")
+    else if mode = "longest" then
+        recs.SortBy("duration", "r")
+    else if mode = "shortest" then
+        recs.SortBy("duration")
+    else
+        recs.SortBy("start", "r")
+    end if
+
+    root = CreateObject("roSGNode", "ContentNode")
+    focusIdx = 0
+    i = 0
+    for each r in recs
+        c = root.createChild("ContentNode")
+        c.title = r.title
+        c.addFields({ rec: r, resumePos: getSavedPosition(r.uuid) })
+        if r.uuid = prevUuid then focusIdx = i
+        i = i + 1
+    end for
+    m.list.content = root
+    m.topIndex = 0
+    if root.getChildCount() > 0 then m.list.jumpToItem = focusIdx
+    updateAfterChange()
+end sub
+
+sub chooseSort()
+    m.sortChoices = sortModes()
+    labels = []
+    for each s in m.sortChoices
+        if s.id = m.sortMode then labels.Push(s.label + "   (current)") else labels.Push(s.label)
+    end for
+    sel = 0
+    for i = 0 to m.sortChoices.Count() - 1
+        if m.sortChoices[i].id = m.sortMode then sel = i
+    end for
+    showDialog("Sort recordings", [], labels, onSortChoice, sel)
+end sub
+
+sub onSortChoice(idx as integer)
+    if idx < 0 or idx >= m.sortChoices.Count() then
+        backToOptions()
+        return
+    end if
+    setSortMode(m.sortChoices[idx].id)
+end sub
+
+sub setSortMode(mode as string)
+    m.sortMode = mode
+    regWrite("tvh_config", "sort", m.sortMode)
+    applyView()
+end sub
+
+' Live search: a keyboard in place of the details panel; the list filters
+' as each letter is typed.
+sub startSearch()
+    m.searchOpen = true
+    m.details.visible = false
+    m.searchPanel.visible = true
+    m.searchKb.text = m.searchText
+    m.searchKb.setFocus(true)
+    m.hint.text = "Matches title, episode, channel and description      Left/Back  Results      Rew  Delete      Fwd  Space      *  Clear text"
+end sub
+
+sub onSearchTyped()
+    if not m.searchOpen then return
+    m.searchTimer.control = "stop"
+    m.searchTimer.control = "start"   ' wait for a short pause in typing
+end sub
+
+sub onSearchTimer()
+    text = m.searchKb.text.Trim()
+    if text = m.searchText then return
+    m.searchText = text
+    m.list.jumpToItem = 0
+    applyView()
+end sub
+
+sub endSearchEntry()
+    m.searchTimer.control = "stop"
+    onSearchTimer()
+    m.searchOpen = false
+    m.searchPanel.visible = false
+    m.details.visible = true
+    setListHint()
+    m.list.setFocus(true)
+    onItemFocused()
+end sub
+
+sub setListHint()
+    if m.searchText <> "" then
+        m.hint.text = "OK  Info and options      Play  Resume / play      Right  Edit search      Rew/Fwd  Page      *  Options      Back  End search"
+    else
+        m.hint.text = m.normalHint
+    end if
+end sub
+
+sub clearSearch()
+    m.searchText = ""
+    applyView()
+    setListHint()
+end sub
+
+sub onLoadErrorChoice(idx as integer)
+    if idx = 0 then
+        loadRecordings()
+    else if idx = 1 then
+        m.top.settingsRequest = true
+    end if
+end sub
+
+sub refreshPositions()
+    content = m.list.content
+    if content = invalid then return
+    for i = 0 to content.getChildCount() - 1
+        c = content.getChild(i)
+        c.resumePos = getSavedPosition(c.rec.uuid)
+    end for
+    onItemFocused()
+end sub
+
+sub updateAfterChange()
+    n = 0
+    if m.list.content <> invalid then n = m.list.content.getChildCount()
+    total = m.allRecs.Count()
+    searching = m.searchText <> ""
+
+    if n = 0 then
+        if searching then
+            m.message.text = "No recordings match " + Chr(34) + m.searchText + Chr(34) + "." + Chr(10) + "Press Back to clear the search."
+        else
+            m.message.text = "No recordings found." + Chr(10) + "Press * to refresh."
+        end if
+        m.message.visible = true
+    else
+        m.message.visible = false
+    end if
+
+    countText = "Sorted: " + sortLabel(m.sortMode)
+    if searching then countText = countText + "   |   " + total.ToStr() + " in total"
+    m.count.text = countText
+    updateTotals()
+    onItemFocused()
+end sub
+
+' ---------- Selection / details ----------
+
+function currentNode() as dynamic
+    content = m.list.content
+    if content = invalid then return invalid
+    idx = m.list.itemFocused
+    if idx < 0 or idx >= content.getChildCount() then return invalid
+    return content.getChild(idx)
+end function
+
+' Heading with "x of y" and the scroll bar. MarkupList does not report which
+' rows are on screen, so the visible window is tracked from focus movement:
+' with floatingFocus the list only scrolls once focus reaches an edge.
+sub updatePositionDisplay()
+    n = 0
+    if m.list.content <> invalid then n = m.list.content.getChildCount()
+    idx = m.list.itemFocused
+    if idx < 0 then idx = 0
+    if idx > n - 1 then idx = n - 1
+
+    if m.searchText <> "" then
+        heading = "Search: " + Chr(34) + m.searchText + Chr(34)
+    else
+        heading = "Recordings"
+    end if
+    if n > 0 then heading = heading + "  " + Chr(183) + "  " + (idx + 1).ToStr() + " of " + n.ToStr()
+    m.header.text = heading
+
+    rows = m.visibleRows
+    if n <= rows then
+        m.topIndex = 0
+        m.scrollBar.visible = false
+        return
+    end if
+    if idx < m.topIndex then m.topIndex = idx
+    if idx > m.topIndex + rows - 1 then m.topIndex = idx - rows + 1
+    if m.topIndex > n - rows then m.topIndex = n - rows
+    if m.topIndex < 0 then m.topIndex = 0
+
+    trackH = m.scrollTrackHeight
+    thumbH = trackH * rows / n
+    if thumbH < 40 then thumbH = 40
+    m.scrollThumb.height = thumbH
+    m.scrollThumb.translation = [0, (trackH - thumbH) * m.topIndex / (n - rows)]
+    m.scrollBar.visible = true
+end sub
+
+sub onItemFocused()
+    updatePositionDisplay()
+    node = currentNode()
+    if node = invalid then
+        m.details.visible = false
+        return
+    end if
+    r = node.rec
+    m.details.visible = true
+    m.detTitle.text = r.title
+    m.detSub.text = r.subtitle
+    meta = []
+    if r.channel <> "" then meta.Push(r.channel)
+    d = formatDate(r.start)
+    if d <> "" then meta.Push(d)
+    line = formatLength(r.duration)
+    if r.sizeText <> "" then
+        if line <> "" then line = line + "  -  "
+        line = line + r.sizeText
+    end if
+    if line <> "" then meta.Push(line)
+    if node.resumePos > 0 then meta.Push("Stopped at " + formatDuration(node.resumePos))
+    m.detMeta.text = meta.Join(Chr(10))
+    m.detDesc.text = r.description
+end sub
+
+' OK on a recording opens the options menu (Play/Resume is its first item)
+sub onItemSelected()
+    showOptions()
+end sub
+
+' ---------- Playback ----------
+
+sub requestPlay(node as object, start as integer)
+    m.top.playRequest = { rec: node.rec, start: start }
+end sub
+
+' ---------- Options menu ----------
+
+sub showOptions(sel = 0 as integer)
+    node = currentNode()
+    m.actionNode = node
+    labels = []
+    m.menuActions = []
+    title = "Options"
+    msg = []
+    if node <> invalid then
+        title = node.rec.title
+        msg = buildInfoLines(node.rec, node.resumePos)
+        if node.resumePos > 0 then
+            labels.Push("Resume from " + formatDuration(node.resumePos))
+            m.menuActions.Push("resume")
+            labels.Push("Play from beginning")
+            m.menuActions.Push("start")
+        else
+            labels.Push("Play")
+            m.menuActions.Push("start")
+        end if
+        labels.Push("Media info")
+        m.menuActions.Push("mediainfo")
+        if node.resumePos > 0 then
+            labels.Push("Mark as not played")
+            m.menuActions.Push("unplayed")
+        end if
+        labels.Push("Delete recording")
+        m.menuActions.Push("delete")
+    end if
+    labels.Push("Search...")
+    m.menuActions.Push("search")
+    if m.searchText <> "" then
+        labels.Push("Clear search")
+        m.menuActions.Push("clearsearch")
+    end if
+    labels.Push("Sort: " + sortLabel(m.sortMode))
+    m.menuActions.Push("sort")
+    labels.Push("Refresh list")
+    m.menuActions.Push("refresh")
+    showDialog(title, msg, labels, onMenuChoice, sel)
+end sub
+
+sub onMenuChoice(idx as integer)
+    if idx < 0 or idx >= m.menuActions.Count() then return
+    m.menuSel = idx
+    runAction(m.menuActions[idx], m.actionNode)
+end sub
+
+' Cancelled a sub-menu: back to the options menu, on the item that opened it.
+sub onMediaInfoClosed(idx as integer)
+    backToOptions()
+end sub
+
+sub backToOptions()
+    showOptions(m.menuSel)
+end sub
+
+sub runAction(action as string, node as dynamic)
+    if action = "refresh" then
+        loadRecordings()
+    else if action = "search" then
+        startSearch()
+    else if action = "clearsearch" then
+        clearSearch()
+    else if action = "sort" then
+        chooseSort()
+    else if action = "timers" or action = "epg" then
+        m.top.navigate = action
+    else if node = invalid then
+        return
+    else if action = "resume" then
+        requestPlay(node, node.resumePos)
+    else if action = "start" then
+        requestPlay(node, 0)
+    else if action = "delete" then
+        confirmDelete(node)
+    else if action = "unplayed" then
+        clearPosition(node.rec.uuid)   ' forget the resume point
+        node.resumePos = 0
+        onItemFocused()
+    else if action = "mediainfo" then
+        showDialog("Media info  -  " + node.rec.title, mediaInfoLines(node.rec), ["Back"], onMediaInfoClosed)
+    end if
+end sub
+
+' ---------- Delete ----------
+
+sub confirmDelete(node as object)
+    m.actionNode = node
+    showDialog("Delete recording?", [node.rec.title, "", "The recording and its file will be removed from the server. This cannot be undone."], ["Delete", "Cancel"], onDeleteConfirm, 1)
+end sub
+
+sub onDeleteConfirm(idx as integer)
+    if idx <> 0 or m.actionNode = invalid then
+        backToOptions()
+        return
+    end if
+    m.deleteTask = CreateObject("roSGNode", "ApiTask")
+    m.deleteTask.observeField("response", "onDeleteResponse")
+    m.deleteTask.request = { action: "delete", cfg: getConfig(), uuid: m.actionNode.rec.uuid }
+    m.deleteTask.control = "RUN"
+end sub
+
+sub onDeleteResponse()
+    res = m.deleteTask.response
+    m.deleteTask = invalid
+    if not res.ok then
+        showDialog("Delete failed", [res.error], ["OK"], invalid)
+        return
+    end if
+    loadDiskSpace()   ' space was freed
+    clearPosition(res.uuid)
+    for i = 0 to m.allRecs.Count() - 1
+        if m.allRecs[i].uuid = res.uuid then
+            m.allRecs.Delete(i)
+            exit for
+        end if
+    end for
+    content = m.list.content
+    if content <> invalid then
+        for i = 0 to content.getChildCount() - 1
+            if content.getChild(i).rec.uuid = res.uuid then
+                content.removeChildIndex(i)
+                exit for
+            end if
+        end for
+    end if
+    updateAfterChange()
+end sub
+
+' ---------- Keys ----------
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    if m.searchOpen then
+        ' keys the keyboard did not use (Left arrives from its left edge)
+        if key = "back" or key = "left" then
+            endSearchEntry()
+        else if key = "options" then
+            m.searchKb.text = ""
+        end if
+        return true
+    end if
+    if key = "options" then
+        showOptions()
+        return true
+    else if key = "play" then
+        node = currentNode()
+        if node <> invalid then requestPlay(node, node.resumePos)
+        return true
+    else if key = "right" then
+        if m.searchText <> "" then startSearch()   ' back to the keyboard
+        return true
+    else if key = "rewind" then
+        listPage(m.list, -1, m.visibleRows)
+        return true
+    else if key = "fastforward" then
+        listPage(m.list, 1, m.visibleRows)
+        return true
+    else if key = "up" or key = "down" then
+        return listWrapKey(m.list, key)
+    else if key = "back" then
+        if m.searchText <> "" then
+            clearSearch()
+        else
+            m.top.exitRequest = true   ' back to the home menu
+        end if
+        return true
+    end if
+    return false
+end function
+
+' The leading words the title sort skips (Settings), lower case.
+function sortIgnoreWords() as object
+    words = []
+    for each w in getConfig().sortIgnore.Split(",")
+        w = LCase(w.Trim())
+        if w <> "" then words.Push(w)
+    end for
+    return words
+end function
+
+' Title used for A-Z sorting, lower case, without one leading ignored word
+' (e.g. "The Finish Line" sorts as "finish line").
+function titleSortKey(title as string, words as object) as string
+    t = LCase(title.Trim())
+    for each w in words
+        n = Len(w)
+        if Len(t) > n + 1 and Left(t, n + 1) = w + " " then
+            return Mid(t, n + 2).Trim()
+        end if
+    end for
+    return t
+end function

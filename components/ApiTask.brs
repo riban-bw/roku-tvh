@@ -1,0 +1,538 @@
+sub init()
+    m.top.functionName = "runTask"
+end sub
+
+sub runTask()
+    req = m.top.request
+    cfg = req.cfg
+    if tvhBaseUrl(cfg) = "" then
+        m.top.response = { ok: false, error: "No server configured." }
+        return
+    end if
+
+    action = req.action
+    if action = "list" then
+        res = listRecordings(cfg)
+    else if action = "delete" then
+        res = deleteRecording(cfg, req.uuid)
+    else if action = "playurl" then
+        res = playUrl(cfg, req.uuid)
+    else if action = "liveurl" then
+        res = liveUrl(cfg, req.channel, toStr(req.profile))
+    else if action = "profiles" then
+        res = listProfiles(cfg)
+    else if action = "timers" then
+        res = listTimers(cfg)
+    else if action = "timerSave" then
+        res = saveTimer(cfg, req.node)
+    else if action = "timerDelete" then
+        res = deleteTimer(cfg, req.uuid)
+    else if action = "timerStop" then
+        res = stopTimer(cfg, req.uuid)
+    else if action = "channels" then
+        res = listChannels(cfg)
+    else if action = "epg" then
+        res = listEpg(cfg, toStr(req.channel), toStr(req.search))
+    else if action = "epgmulti" then
+        res = epgMulti(cfg, req.channels, toInt(req.from), toInt(req.to))
+    else if action = "proxyinfo" then
+        res = proxyInfo(cfg, req.base, req.kind, req.id)
+    else if action = "diskspace" then
+        res = diskSpace(cfg)
+    else if action = "record" then
+        res = recordEvent(cfg, req.eventId)
+    else
+        res = { ok: false, error: "Unknown action " + toStr(action) }
+    end if
+    m.top.response = res
+end sub
+
+' ---------- Actions ----------
+
+function listRecordings(cfg as object) as object
+    res = httpRequest(cfg, "GET", "/api/dvr/entry/grid_finished?limit=10000", "")
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+
+    json = ParseJson(res.body)
+    if json = invalid or type(json.entries) <> "roArray" then
+        return { ok: false, error: "Unexpected response from server (is this tvheadend?)" }
+    end if
+
+    recs = []
+    for each e in json.entries
+        recs.Push(mapEntry(e))
+    end for
+    recs.SortBy("start", "r")   ' newest first
+    return { ok: true, recordings: recs }
+end function
+
+function deleteRecording(cfg as object, uuid as string) as object
+    ' tvheadend 4.2+: removes the entry and the recorded file
+    res = httpRequest(cfg, "POST", "/api/dvr/entry/remove", "uuid=" + uuid)
+    if res.code = 404 or res.code = 400 then
+        ' older tvheadend (4.0)
+        res = httpRequest(cfg, "POST", "/api/idnode/delete", "uuid=" + uuid)
+    end if
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    return { ok: true, uuid: uuid }
+end function
+
+' Works out a URL the Roku video player can stream from.
+'  - no credentials: plain /dvrfile/<uuid>
+'  - credentials accepted as HTTP Basic: /dvrfile/<uuid> + Authorization header
+'  - otherwise (digest-only server): a ticket URL from /play/ticket/...
+'    Tickets expire (5 min by default), so the player re-fetches one if a
+'    later seek fails.
+function playUrl(cfg as object, uuid as string) as object
+    base = tvhBaseUrl(cfg)
+    direct = base + "/dvrfile/" + uuid
+    if cfg.user = "" then return { ok: true, url: direct, headers: [], ticket: false }
+
+    probe = doRequest(cfg, "HEAD", direct, "", true)
+    if probe.code = 200 or probe.code = 206 then
+        return { ok: true, url: direct, headers: ["Authorization:" + basicAuthHeader(cfg)], ticket: false }
+    end if
+
+    res = httpRequest(cfg, "GET", "/play/ticket/dvrfile/" + uuid, "")
+    if res.code = 200 then
+        for each line in res.body.Split(Chr(10))
+            line = line.Trim()
+            if LCase(Left(line, 4)) = "http" then
+                return { ok: true, url: line, headers: [], ticket: true }
+            end if
+        end for
+    end if
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    return { ok: false, error: "Server did not return a playable URL." }
+end function
+
+' Live channel stream. profile is a tvheadend stream profile name (e.g. one
+' that transcodes to H.264/AAC); empty means the server's default.
+' Same auth strategy as recordings, but the Basic-auth check uses a cheap API
+' call, since probing a live stream would tune a tuner.
+function liveUrl(cfg as object, channel as string, profile as string) as object
+    base = tvhBaseUrl(cfg)
+    query = ""
+    if profile <> "" then query = "?profile=" + urlEscape(profile)
+    direct = base + "/stream/channel/" + channel + query
+    if cfg.user = "" then return { ok: true, url: direct, headers: [], ticket: false }
+
+    probe = doRequest(cfg, "GET", base + "/api/serverinfo", "", true)
+    if probe.code = 200 then
+        return { ok: true, url: direct, headers: ["Authorization:" + basicAuthHeader(cfg)], ticket: false }
+    end if
+
+    res = httpRequest(cfg, "GET", "/play/ticket/stream/channel/" + channel + query, "")
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    for each line in res.body.Split(Chr(10))
+        line = line.Trim()
+        if LCase(Left(line, 4)) = "http" then
+            if profile <> "" and Instr(1, line, "profile=") = 0 then
+                sep = "?"
+                if Instr(1, line, "?") > 0 then sep = "&"
+                line = line + sep + "profile=" + urlEscape(profile)
+            end if
+            return { ok: true, url: line, headers: [], ticket: true }
+        end if
+    end for
+    return { ok: false, error: "Server did not return a playable URL." }
+end function
+
+' Stream profile names the user may use.
+function listProfiles(cfg as object) as object
+    res = httpRequest(cfg, "GET", "/api/profile/list", "")
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    json = ParseJson(res.body)
+    if json = invalid or type(json.entries) <> "roArray" then
+        return { ok: false, error: "Unexpected response from server." }
+    end if
+    names = []
+    for each e in json.entries
+        n = toStr(e.val)
+        if n <> "" then names.Push(n)
+    end for
+    return { ok: true, profiles: names }
+end function
+
+' ---------- Timers (upcoming / in-progress recordings) ----------
+
+function listTimers(cfg as object) as object
+    res = httpRequest(cfg, "GET", "/api/dvr/entry/grid_upcoming?limit=10000", "")
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    json = ParseJson(res.body)
+    if json = invalid or type(json.entries) <> "roArray" then
+        return { ok: false, error: "Unexpected response from server." }
+    end if
+    timers = []
+    for each e in json.entries
+        timers.Push(mapTimer(e))
+    end for
+    timers.SortBy("start")
+    return { ok: true, timers: timers }
+end function
+
+function mapTimer(e as object) as object
+    t = mapEntry(e)
+    ' for upcoming entries the scheduled times (without padding) are wanted
+    st = toInt(e.start)
+    en = toInt(e.Lookup("stop"))
+    if st > 0 then t.start = st
+    t.finish = en
+    if en > st then t.duration = en - st
+    t.startExtra = toInt(e.start_extra)
+    t.stopExtra = toInt(e.stop_extra)
+    t.pri = -1
+    if hasValue(e.pri) then t.pri = toInt(e.pri)
+    t.enabled = true
+    bt = type(e.enabled)
+    if bt = "Boolean" or bt = "roBoolean" then t.enabled = e.enabled
+    t.status = toStr(e.sched_status)
+    t.comment = toStr(e.comment)
+    return t
+end function
+
+' node: { uuid, enabled, start_extra, stop_extra, pri }
+function saveTimer(cfg as object, node as object) as object
+    body = "node=" + urlEscape(FormatJson(node))
+    res = httpRequest(cfg, "POST", "/api/idnode/save", body)
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    return { ok: true, uuid: node.uuid }
+end function
+
+function deleteTimer(cfg as object, uuid as string) as object
+    res = httpRequest(cfg, "POST", "/api/dvr/entry/cancel", "uuid=" + uuid)
+    if res.code = 404 or res.code = 400 then
+        res = httpRequest(cfg, "POST", "/api/idnode/delete", "uuid=" + uuid)
+    end if
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    return { ok: true, uuid: uuid }
+end function
+
+function stopTimer(cfg as object, uuid as string) as object
+    res = httpRequest(cfg, "POST", "/api/dvr/entry/stop", "uuid=" + uuid)
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    return { ok: true, uuid: uuid }
+end function
+
+' ---------- Channels / EPG ----------
+
+function listChannels(cfg as object) as object
+    chans = []
+    res = httpRequest(cfg, "GET", "/api/channel/grid?limit=10000", "")
+    if res.code = 200 then
+        json = ParseJson(res.body)
+        if json <> invalid and type(json.entries) = "roArray" then
+            for each e in json.entries
+                enabled = true
+                bt = type(e.enabled)
+                if bt = "Boolean" or bt = "roBoolean" then enabled = e.enabled
+                if enabled then
+                    num = toNum(e.number)
+                    sortNum = num
+                    if sortNum <= 0 then sortNum = 999999
+                    chans.Push({ uuid: toStr(e.uuid), name: toStr(e.name), number: Int(num), sortNum: Int(sortNum) })
+                end if
+            end for
+        end if
+    else
+        ' non-admin users may only be allowed the simple list
+        res = httpRequest(cfg, "GET", "/api/channel/list", "")
+        if res.code <> 200 then return { ok: false, error: describeError(res) }
+        json = ParseJson(res.body)
+        if json <> invalid and type(json.entries) = "roArray" then
+            for each e in json.entries
+                chans.Push({ uuid: toStr(e.key), name: toStr(e.val), number: 0, sortNum: 999999 })
+            end for
+        end if
+    end if
+    chans.SortBy("name", "i")
+    chans.SortBy("sortNum")
+    return { ok: true, channels: chans }
+end function
+
+' channel: one channel's programmes; search: programmes on any channel whose
+' title (or description) matches the text.
+' Programmes for several channels (the EPG grid) that overlap from..to:
+' { ok, events: { uuid: [...] } }. Kept to a day or so per request so
+' the screen has little to copy.
+function epgMulti(cfg as object, channels as object, from as integer, upto as integer) as object
+    out = {}
+    for each uuid in channels
+        r = listEpg(cfg, uuid, "", 300, from, upto)
+        if not r.ok then return { ok: false, error: r.error, events: out }
+        out[uuid] = r.events
+    end for
+    return { ok: true, events: out }
+end function
+
+function listEpg(cfg as object, channel as string, search as string, limit = 500 as integer, from = 0 as integer, upto = 0 as integer) as object
+    query = "/api/epg/events/grid?limit=" + limit.ToStr()
+    if limit < 500 then query = query + "&sort=start&dir=ASC"
+    if upto > 0 then
+        ' server-side time filter (also applied below, in case it is ignored)
+        f = "[{" + Chr(34) + "field" + Chr(34) + ":" + Chr(34) + "stop" + Chr(34) + "," + Chr(34) + "type" + Chr(34) + ":" + Chr(34) + "numeric" + Chr(34) + "," + Chr(34) + "comparison" + Chr(34) + ":" + Chr(34) + "gt" + Chr(34) + "," + Chr(34) + "value" + Chr(34) + ":" + from.ToStr() + "},"
+        f = f + "{" + Chr(34) + "field" + Chr(34) + ":" + Chr(34) + "start" + Chr(34) + "," + Chr(34) + "type" + Chr(34) + ":" + Chr(34) + "numeric" + Chr(34) + "," + Chr(34) + "comparison" + Chr(34) + ":" + Chr(34) + "lt" + Chr(34) + "," + Chr(34) + "value" + Chr(34) + ":" + upto.ToStr() + "}]"
+        query = query + "&filter=" + urlEscape(f)
+    end if
+    if channel <> "" then query = query + "&channel=" + urlEscape(channel)
+    if search <> "" then query = query + "&fulltext=1&title=" + urlEscape(search)
+    res = httpRequest(cfg, "GET", query, "")
+    if res.code <> 200 then return { ok: false, error: describeError(res), channel: channel }
+    json = ParseJson(res.body)
+    if json = invalid or type(json.entries) <> "roArray" then
+        return { ok: false, error: "Unexpected response from server.", channel: channel }
+    end if
+    events = []
+    for each e in json.entries
+        keep = true
+        if upto > 0 then keep = toInt(e.Lookup("stop")) > from and toInt(e.start) < upto
+        if keep then addEpgEvent(events, e)
+    end for
+    events.SortBy("start")
+    return { ok: true, channel: channel, search: search, events: events }
+end function
+
+sub addEpgEvent(events as object, e as object)
+    desc = toStr(e.description)
+    if desc = "" then desc = toStr(e.summary)
+    title = toStr(e.title)
+    if title = "" then title = "(no title)"
+    events.Push({
+        eventId: toInt(e.eventId)
+        title: title
+        subtitle: toStr(e.subtitle)
+        description: desc
+        channel: toStr(e.channelName)
+        chUuid: toStr(e.channelUuid)
+        start: toInt(e.start)
+        finish: toInt(e.Lookup("stop"))
+        dvrUuid: toStr(e.dvrUuid)
+        dvrState: toStr(e.dvrState)
+    })
+end sub
+
+' Recording storage, from the first message of a new comet (web UI push)
+' mailbox: free and total space of the partition holding the recordings,
+' and the space used by the recordings.
+function diskSpace(cfg as object) as object
+    res = httpRequest(cfg, "GET", "/comet/poll", "")
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    json = ParseJson(res.body)
+    if json = invalid or type(json.messages) <> "roArray" then return { ok: false, error: "No storage information." }
+    for each msg in json.messages
+        if type(msg) = "roAssociativeArray" and msg.DoesExist("totaldiskspace") then
+            return { ok: true, free: toNum(msg.freediskspace), used: toNum(msg.useddiskspace), total: toNum(msg.totaldiskspace) }
+        end if
+    end for
+    return { ok: false, error: "No storage information." }
+end function
+
+' Asks the MPEG-2 converter proxy which video codec a recording or channel
+' uses: { ok, codec } (codec e.g. "mpeg2video" or "h264").
+function proxyInfo(cfg as object, base as string, kind as string, id as string) as object
+    res = doRequest(cfg, "GET", base + "/info/" + kind + "/" + id, "", true)
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    json = ParseJson(res.body)
+    if type(json) <> "roAssociativeArray" then return { ok: false, error: "bad reply" }
+    return { ok: true, codec: toStr(json.codec) }
+end function
+
+function recordEvent(cfg as object, eventId as integer) as object
+    res = httpRequest(cfg, "POST", "/api/dvr/entry/create_by_event", "event_id=" + eventId.ToStr() + "&config_uuid=")
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    return { ok: true }
+end function
+
+function urlEscape(s as string) as string
+    return CreateObject("roUrlTransfer").Escape(s)
+end function
+
+' ---------- Mapping ----------
+
+' Extra facts about a finished recording for the Media info view:
+' an array of { k: label, v: text }, empty values left out.
+function mediaDetails(e as object, start as dynamic, stopTime as dynamic, dur as dynamic) as object
+    out = []
+    addDetail(out, "Episode", toStr(e.episode_disp))
+    yr = toInt(e.copyright_year)
+    if yr > 0 then addDetail(out, "Year", yr.ToStr())
+    addDetail(out, "Genre", genreText(e.genre))
+    age = toInt(e.age_rating)
+    if age > 0 then addDetail(out, "Age rating", age.ToStr() + "+")
+    addDetail(out, "Channel", toStr(e.channelname))
+    addDetail(out, "Recorded", formatDate(start) + " - " + formatTime(stopTime))
+    sched = toInt(e.start)
+    schedStop = toInt(e.Lookup("stop"))
+    if sched > 0 and schedStop > 0 then addDetail(out, "Programme", formatDate(sched) + " - " + formatTime(schedStop))
+    pad = []
+    se = toInt(e.start_extra)
+    sx = toInt(e.stop_extra)
+    if se > 0 then pad.Push(se.ToStr() + " min early")
+    if sx > 0 then pad.Push(sx.ToStr() + " min late")
+    addDetail(out, "Padding", pad.Join(", "))
+    addDetail(out, "Length", formatDuration(toInt(dur)))
+    addDetail(out, "Status", toStr(e.status))
+    errs = toInt(e.errors)
+    dataErrs = toInt(e.data_errors)
+    if errs > 0 or dataErrs > 0 then
+        addDetail(out, "Errors", errs.ToStr() + " stream, " + dataErrs.ToStr() + " data")
+    else
+        addDetail(out, "Errors", "none")
+    end if
+    size = toNum(e.filesize)
+    sizeText = formatSize(size)
+    d = toNum(dur)
+    if sizeText <> "" and d > 0 then
+        kbps = Int(size * 8.0 / d / 1000.0)
+        sizeText = sizeText + "  (average " + fmt1(kbps / 1000.0) + " Mbit/s)"
+    end if
+    addDetail(out, "File size", sizeText)
+    addDetail(out, "File", toStr(e.filename))
+    addDetail(out, "Recording profile", toStr(e.config_name))
+    addDetail(out, "Created by", toStr(e.creator))
+    addDetail(out, "Owner", toStr(e.owner))
+    addDetail(out, "Series rule", toStr(e.autorec_caption))
+    addDetail(out, "Time rule", toStr(e.timerec_caption))
+    addDetail(out, "Comment", toStr(e.comment))
+    pc = toInt(e.playcount)
+    if pc > 0 then addDetail(out, "Times played", pc.ToStr())
+    return out
+end function
+
+sub addDetail(out as object, k as string, v as string)
+    v = v.Trim()
+    if v = "" or v = "-" then return
+    out.Push({ k: k, v: v })
+end sub
+
+' ETSI EN 300 468 content codes (major nibble) to text.
+function genreText(g as dynamic) as string
+    names = ["", "Movie / drama", "News / current affairs", "Show / game show", "Sports", "Children's / youth", "Music / ballet / dance", "Arts / culture", "Social / political", "Education / science", "Leisure / hobbies", "Special"]
+    out = []
+    if type(g) <> "roArray" then return ""
+    for each code in g
+        major = Int(toNum(code) / 16)
+        if major > 0 and major < names.Count() then
+            n = names[major]
+            found = false
+            for each x in out
+                if x = n then found = true
+            end for
+            if not found then out.Push(n)
+        end if
+    end for
+    return out.Join(", ")
+end function
+
+function mapEntry(e as object) as object
+    start = toNum(e.start_real)
+    if start <= 0 then start = toNum(e.start)
+    stopTime = toNum(e.stop_real)
+    if stopTime <= 0 then stopTime = toNum(e.Lookup("stop"))
+    dur = toNum(e.duration)
+    if dur <= 0 then dur = stopTime - start
+    if dur < 0 then dur = 0
+
+    title = toStr(e.disp_title)
+    if title = "" and type(e.title) = "roAssociativeArray" then
+        for each k in e.title
+            title = toStr(e.title[k])
+            exit for
+        end for
+    end if
+    if title = "" then title = "Untitled recording"
+
+    subtitle = toStr(e.disp_subtitle)
+    if subtitle = "" then subtitle = toStr(e.disp_extratext)
+
+    desc = toStr(e.disp_description)
+    if desc = "" then desc = toStr(e.disp_summary)
+    if subtitle = desc then subtitle = ""
+
+    fn = LCase(toStr(e.filename))
+    fmt = "ts"
+    if Right(fn, 4) = ".mkv" then
+        fmt = "mkv"
+    else if Right(fn, 4) = ".mp4" then
+        fmt = "mp4"
+    end if
+
+    return {
+        uuid: toStr(e.uuid)
+        title: title
+        subtitle: subtitle
+        description: desc
+        channel: toStr(e.channelname)
+        start: toInt(start)
+        duration: toInt(dur)
+        sizeText: formatSize(e.filesize)
+        streamFormat: fmt
+        media: mediaDetails(e, start, stopTime, dur)
+    }
+end function
+
+' ---------- HTTP ----------
+
+' Tries digest auth first (roUrlTransfer handles the challenge itself), then
+' falls back to HTTP Basic for servers configured as "plain" only.
+function httpRequest(cfg as object, method as string, path as string, body as string) as object
+    url = tvhBaseUrl(cfg) + path
+    res = doRequest(cfg, method, url, body, false)
+    if res.code = 401 and cfg.user <> "" then
+        res = doRequest(cfg, method, url, body, true)
+    end if
+    return res
+end function
+
+function doRequest(cfg as object, method as string, url as string, body as string, useBasic as boolean) as object
+    port = CreateObject("roMessagePort")
+    xfer = CreateObject("roUrlTransfer")
+    xfer.SetMessagePort(port)
+    xfer.SetUrl(url)
+    xfer.RetainBodyOnError(true)
+    xfer.EnableEncodings(true)
+    if LCase(Left(url, 6)) = "https:" then
+        xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
+        xfer.InitClientCertificates()
+    end if
+    if cfg.user <> "" then
+        if useBasic then
+            xfer.AddHeader("Authorization", basicAuthHeader(cfg))
+        else
+            xfer.SetUserAndPassword(cfg.user, cfg.pass)
+        end if
+    end if
+
+    if method = "POST" then
+        xfer.AddHeader("Content-Type", "application/x-www-form-urlencoded")
+        started = xfer.AsyncPostFromString(body)
+    else if method = "HEAD" then
+        started = xfer.AsyncHead()
+    else
+        started = xfer.AsyncGetToString()
+    end if
+    if not started then return { code: -1, body: "", reason: "could not start request" }
+
+    while true
+        msg = wait(15000, port)
+        if msg = invalid then
+            xfer.AsyncCancel()
+            return { code: -1, body: "", reason: "connection timed out" }
+        end if
+        if type(msg) = "roUrlEvent" and msg.GetInt() = 1 then
+            return { code: msg.GetResponseCode(), body: msg.GetString(), reason: msg.GetFailureReason() }
+        end if
+    end while
+    return { code: -1, body: "", reason: "" }
+end function
+
+function describeError(res as object) as string
+    code = res.code
+    if code = 401 then return "Login failed - check the username and password in Settings."
+    if code = 403 then return "Access denied - the tvheadend user needs DVR permissions."
+    if code = 404 then return "Not found (HTTP 404) - check the server address."
+    if code > 0 then return "Server returned HTTP " + code.ToStr() + "."
+    reason = toStr(res.reason)
+    if reason = "" then reason = "unknown error"
+    return "Could not reach server: " + reason + "."
+end function

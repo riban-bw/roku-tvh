@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generic two-line list row. Content node fields:
+     title, line2 (string), badge (string), badgeColor (string), w (row width) -->
+<component name="ListItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="onContentChange" />
+        <field id="focusPercent" type="float" onChange="onFocusChange" />
+        <field id="listHasFocus" type="boolean" value="true" onChange="onFocusChange" />
+        <field id="width" type="float" />
+        <field id="height" type="float" />
+    </interface>
+    <script type="text/brightscript"><![CDATA[
+        sub init()
+            m.bg = m.top.findNode("bg")
+            m.accent = m.top.findNode("accent")
+            m.title = m.top.findNode("title")
+            m.line2 = m.top.findNode("line2")
+            m.badge = m.top.findNode("badge")
+        end sub
+
+        sub onContentChange()
+            c = m.top.itemContent
+            if c = invalid then return
+            w = c.w
+            m.bg.width = w
+            m.title.width = w - 290
+            m.badge.translation = [w - 250, 18]
+            m.line2.width = w - 60
+            m.title.text = c.title
+            m.line2.text = c.line2
+            m.badge.text = c.badge
+            if c.badgeColor <> "" then m.badge.color = c.badgeColor
+        end sub
+
+        sub onFocusChange()
+            f = m.top.focusPercent
+            if not m.top.listHasFocus then f = f * 0.35
+            m.bg.opacity = f
+            m.accent.opacity = f
+        end sub
+    ]]></script>
+    <children>
+        <Rectangle id="bg" width="1000" height="110" color="0x23384DFF" opacity="0" />
+        <Rectangle id="accent" width="8" height="110" color="0x2E9BFFFF" opacity="0" />
+        <Label id="title" translation="[30,14]" width="700" height="44" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+        <Label id="badge" translation="[750,18]" width="220" horizAlign="right" font="font:SmallBoldSystemFont" color="0x2E9BFFFF" />
+        <Label id="line2" translation="[30,58]" width="940" font="font:SmallSystemFont" color="0xA8B3BFFF" />
+    </children>
+</component>

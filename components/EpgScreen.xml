@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="EpgScreen" extends="Group">
+    <interface>
+        <function name="activate" />
+        <function name="refocus" />
+        <!-- "timers" or "recordings" -->
+        <field id="navigate" type="string" alwaysNotify="true" />
+        <!-- { live: true, channel: uuid, rec: {...} } for the player -->
+        <field id="exitRequest" type="boolean" alwaysNotify="true" />
+        <field id="playRequest" type="assocarray" alwaysNotify="true" />
+        <!-- picture in picture over live TV: pip({mode, channel}), endPip();
+             pipDone fires when Back should return to full-screen video -->
+        <function name="pip" />
+        <function name="endPip" />
+        <field id="pipDone" type="boolean" alwaysNotify="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/common/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/dialog.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/listnav.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/timeredit.brs" />
+    <script type="text/brightscript" uri="pkg:/components/EpgScreen.brs" />
+    <script type="text/brightscript" uri="pkg:/components/EpgGrid.brs" />
+    <children>
+        <Rectangle width="1920" height="1080" color="0x101820FF" />
+        <Label id="header" translation="[90,50]" width="1740" text="TV guide" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+        <BusySpinner id="busy" visible="false" spinInterval="1" />
+
+        <Rectangle id="chanBg" translation="[90,140]" width="440" height="830" color="0x18242FFF" />
+        <LabelList id="channels" translation="[100,150]" itemSize="[420,64]" itemSpacing="[0,6]" numRows="11"
+            color="0xD8DEE4FF" focusedColor="0x101820FF" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont"
+            vertFocusAnimationStyle="floatingFocus" />
+
+        <MarkupList id="programs"
+            translation="[560,140]"
+            itemComponentName="ListItem"
+            itemSize="[1270,110]"
+            itemSpacing="[0,10]"
+            numRows="7"
+            drawFocusFeedback="false"
+            vertFocusAnimationStyle="floatingFocus" />
+        <Label id="message" translation="[560,400]" width="1270" wrap="true" horizAlign="center" font="font:MediumSystemFont" color="0xA8B3BFFF" />
+
+        <!-- EPG grid: channels down the left, a timeline to the right
+             (built in EpgGrid.brs). Instant Replay toggles list / grid. -->
+        <Group id="grid" visible="false">
+            <Group id="gridRuler" />
+            <Group id="gridRows" />
+            <Rectangle id="nowLine" width="4" color="0xFFC83CFF" visible="false" />
+            <Rectangle id="gridSep" translation="[90,878]" width="1740" height="2" color="0x2A3642FF" />
+            <Label id="gridTitle" translation="[90,886]" width="1740" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+            <Label id="gridMeta" translation="[90,932]" width="1740" font="font:SmallSystemFont" color="0xA8B3BFFF" />
+            <Label id="gridDesc" translation="[90,966]" width="1740" font="font:SmallestSystemFont" color="0xD8DEE4FF" />
+            <Label id="gridMsg" translation="[330,450]" width="1500" horizAlign="center" font="font:MediumSystemFont" color="0xA8B3BFFF" />
+        </Group>
+        <Timer id="gridTick" duration="30" repeat="true" />
+
+        <!-- live search: keyboard in place of the channel list -->
+        <Group id="searchPanel" translation="[90,140]" visible="false">
+            <Rectangle width="590" height="830" color="0x18242FFF" />
+            <Label translation="[22,24]" width="546" text="Search the TV guide" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+            <Label translation="[22,72]" width="546" text="Results update as you type (2+ letters)" font="font:SmallestSystemFont" color="0xA8B3BFFF" />
+            <SearchKeyboard id="searchKb" translation="[28,120]" />
+        </Group>
+        <Timer id="searchTimer" duration="0.8" repeat="false" />
+
+        <Label id="hint" translation="[90,1005]" width="1740" font="font:SmallestSystemFont" color="0x7F8C99FF" />
+        <Timer id="loadTimer" duration="0.4" repeat="false" />
+    </children>
+</component>

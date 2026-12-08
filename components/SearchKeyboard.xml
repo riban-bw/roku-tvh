@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Compact search keyboard: text box above a 6-column key grid.
+     Up/Down wrap between the top and bottom rows. Rewind deletes a letter,
+     Fast Forward types a space. Left/Right at the edges, Back and Options
+     are passed on to the screen. -->
+<component name="SearchKeyboard" extends="Group">
+    <interface>
+        <field id="text" type="string" alwaysNotify="true" onChange="onTextSet" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/SearchKeyboard.brs" />
+    <children>
+        <Rectangle id="box" width="534" height="64" color="0x2A3642FF" />
+        <Label id="textLabel" translation="[20,0]" width="494" height="64" vertAlign="center" font="font:MediumSystemFont" color="0xFFFFFFFF" />
+        <MarkupGrid id="grid"
+            translation="[0,80]"
+            itemComponentName="KeyItem"
+            numColumns="6"
+            numRows="7"
+            itemSize="[84,80]"
+            itemSpacing="[6,6]"
+            drawFocusFeedback="false"
+            vertFocusAnimationStyle="floatingFocus" />
+    </children>
+</component>
