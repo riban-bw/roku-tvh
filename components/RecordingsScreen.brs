@@ -22,6 +22,12 @@ sub init()
     m.detTrack = m.top.findNode("detTrack")
     m.detThumb = m.top.findNode("detThumb")
     m.detScroll = 0
+    m.lenTask = invalid
+    m.lengths = invalid
+    m.lenTries = 0
+    m.lenTimer = CreateObject("roSGNode", "Timer")
+    m.lenTimer.duration = 30
+    m.lenTimer.observeField("fire", "onLenTimer")
     showHint(m.hint, m.normalHint)
     m.message = m.top.findNode("message")
     m.details = m.top.findNode("details")
@@ -98,6 +104,49 @@ sub loadRecordings()
     loadDiskSpace()
 end sub
 
+' ---------- Recorded lengths (from the proxy) ----------
+' The proxy measures new recordings in the background, so ask again a few
+' times while some are still missing.
+
+sub loadLengths()
+    base = proxyBaseUrl(getConfig())
+    if base = "" or m.lenTask <> invalid then return
+    m.lenTask = CreateObject("roSGNode", "ApiTask")
+    m.lenTask.observeField("response", "onLengths")
+    m.lenTask.request = { action: "durations", cfg: getConfig(), base: base }
+    m.lenTask.control = "RUN"
+end sub
+
+sub onLengths()
+    res = m.lenTask.response
+    m.lenTask = invalid
+    if res = invalid or not res.ok then return
+    m.lengths = res.lengths
+    if applyLengths(m.allRecs) then applyView()
+    if m.lengths.Count() < m.allRecs.Count() and m.lenTries < 60 then   ' about half an hour: the first full measure takes a while
+        m.lenTries = m.lenTries + 1
+        m.lenTimer.control = "start"
+    end if
+end sub
+
+sub onLenTimer()
+    if m.top.visible then loadLengths()
+end sub
+
+' Returns true if any length changed.
+function applyLengths(recs as object) as boolean
+    changed = false
+    if m.lengths = invalid then return false
+    for each r in recs
+        v = m.lengths[r.uuid]
+        if v <> invalid and v > 0 and r.duration <> v then
+            r.duration = v
+            changed = true
+        end if
+    end for
+    return changed
+end function
+
 ' ---------- Totals and storage ----------
 
 ' Total time and count of all recordings (and of the matches when searching).
@@ -141,6 +190,9 @@ sub onListResponse()
         return
     end if
     m.allRecs = res.recordings
+    applyLengths(m.allRecs)   ' known ones straight away
+    m.lenTries = 0
+    loadLengths()
     forgetSharedPositionCache()   ' the server's positions are current now
     applyView()
 end sub
@@ -441,6 +493,7 @@ sub onItemFocused()
     d = formatDate(r.start)
     if d <> "" then meta.Push(d)
     line = formatLength(r.duration)
+    if r.schedDuration <> invalid and r.schedDuration - r.duration > 120 then line = line + " (of " + formatLength(r.schedDuration) + " scheduled)"
     if r.sizeText <> "" then
         if line <> "" then line = line + "  -  "
         line = line + r.sizeText

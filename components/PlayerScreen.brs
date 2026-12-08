@@ -47,7 +47,7 @@ sub init()
     m.vodHint = "OK  controls     {play}  pause / resume     {left}{right}  step     {replay}  short step back     {rew}{fwd}  scan     {back}  hide (again to stop)"
     showHint(m.hint, m.vodHint)
     showHint(m.top.findNode("zoomHint"), "{rew}{fwd}  source size      {up}{down}  zoom      {play}  default      OK  save      {back}  cancel")
-    m.liveHint = "OK  controls     {up}{down}  change channel     {back}  hide (again to stop)"
+    m.liveHint = "OK  controls     {play}  pause / resume     {up}{down}  change channel     {back}  hide (again to stop)"
     m.ctlHint = "{left}{right}  choose     OK  select     {play}  pause / resume     {back}  close"
     m.ctlPanel = m.top.findNode("ctlPanel")
     m.controls = m.top.findNode("controls")
@@ -469,7 +469,16 @@ end function
 
 ' Play: pause / resume (or finish a scan or step).
 sub togglePause()
-    if m.live then return
+    if m.live then
+        ' the stream waits while paused (the Roku and server buffer it);
+        ' if it has dropped by the time it resumes, it restarts at live
+        if m.paused then
+            m.video.control = "resume"
+        else if m.playing then
+            m.video.control = "pause"
+        end if
+        return
+    end if
     if m.scanSpeed <> 0 then
         commitScan()
     else if m.pendingSeek >= 0 then
@@ -481,7 +490,7 @@ sub togglePause()
     end if
 end sub
 
-' Live TV: no pause/seek (tvheadend timeshift is not used).
+' Live TV: pause/resume, no seeking (tvheadend timeshift is not used).
 function onLiveKey(key as string) as boolean
     if key = "back" then
         if m.osd.visible then hideOsd() else stopPlayback()
@@ -495,6 +504,8 @@ function onLiveKey(key as string) as boolean
     else if key = "down" then
         changeChannel(-1)
         return true
+    else if key = "play" then
+        togglePause()
     end if
     showOsd()
     return true

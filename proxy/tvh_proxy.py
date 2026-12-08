@@ -126,6 +126,96 @@ def probe(source, live=False):
     return {"codec": st.get("codec_name", ""), "sar": sar.replace(":", "/")}
 
 
+# ---------- Recorded lengths ----------
+# tvheadend only knows a recording's scheduled times; a recording that was cut
+# short (or failed part way) is shorter. The real length is measured with
+# ffprobe, once per file, in a background thread, and kept in
+# DURATION_FILE keyed by path and size (no logins are stored).
+
+DURATION_FILE = os.path.expanduser("~/.cache/tvh-proxy/durations.json")
+_durations = None            # "path|size" -> seconds
+_dur_lock = threading.Lock()
+_dur_queue = []              # paths with sizes waiting to be measured
+_dur_thread = None
+
+
+def _dur_load():
+    global _durations
+    if _durations is None:
+        try:
+            with open(DURATION_FILE) as f:
+                _durations = json.load(f)
+        except (OSError, ValueError):
+            _durations = {}
+
+
+def _dur_save():
+    try:
+        os.makedirs(os.path.dirname(DURATION_FILE), exist_ok=True)
+        tmp = DURATION_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(_durations, f)
+        os.replace(tmp, DURATION_FILE)
+    except OSError as ex:
+        log.warning("could not save durations: %s", ex)
+
+
+def measure_duration(path):
+    """Seconds of media in the file (0 if unknown)."""
+    try:
+        out = subprocess.run(["nice", "-n", "15", "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                              "-of", "default=nw=1:nk=1", path],
+                             capture_output=True, text=True, timeout=60).stdout.strip()
+        return max(0, int(float(out)))
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        return 0
+
+
+def _dur_worker():
+    global _dur_thread
+    done = 0
+    while True:
+        with _dur_lock:
+            if not _dur_queue:
+                _dur_thread = None
+                if done:
+                    _dur_save()
+                return
+            key, path = _dur_queue.pop(0)
+        secs = measure_duration(path)
+        with _dur_lock:
+            _durations[key] = secs
+        done += 1
+        if done % 25 == 0:
+            with _dur_lock:
+                _dur_save()
+
+
+def recording_durations(opener):
+    """{uuid: seconds} for the finished recordings measured so far; starts
+    measuring the rest."""
+    global _dur_thread
+    res = json.loads(tvh_get(opener, "/api/dvr/entry/grid_finished?limit=100000", timeout=30))
+    out = {}
+    with _dur_lock:
+        _dur_load()
+        queued = {k for k, _ in _dur_queue}
+        for e in res.get("entries", []):
+            path, size, uuid = e.get("filename"), e.get("filesize", 0), e.get("uuid")
+            if not path or not uuid or e.get("sched_status") == "recording":
+                continue
+            key = "%s|%s" % (path, size)
+            if key in _durations:
+                if _durations[key] > 0:
+                    out[uuid] = _durations[key]
+            elif key not in queued and os.path.isfile(path):
+                _dur_queue.append((key, path))
+        if _dur_queue and _dur_thread is None:
+            _dur_thread = threading.Thread(target=_dur_worker, daemon=True)
+            _dur_thread.start()
+    return out
+
+
 def file_info(path):
     if path not in _file_info:
         _file_info[path] = probe(path)
@@ -311,6 +401,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if parts == ["health"]:
                 self.send_text(200, "ok")
+                return
+            if parts == ["durations"]:
+                creds = self.credentials()
+                if creds is None:
+                    return
+                self.send_json(recording_durations(tvh_opener(*creds)))
                 return
             info_req = len(parts) == 3 and parts[0] == "info"
             if info_req:

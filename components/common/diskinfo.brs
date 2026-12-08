@@ -16,6 +16,24 @@ sub loadDiskSpace()
     m.diskTask.control = "RUN"
 end sub
 
+' The free space below which the bar turns red, from Settings -> Low disk
+' warning: "50GB", "50 GB", "500MB", "1.5TB" or "10%" (of the disk).
+function lowDiskBytes(total as double) as double
+    s = UCase(getConfig().diskWarn).Replace(" ", "")
+    if s = "" or s = "OFF" then return 0
+    unit = 1024.0 * 1024 * 1024   ' plain numbers are GB
+    if Right(s, 1) = "%" then return total * Val(Left(s, Len(s) - 1)) / 100
+    if Right(s, 1) = "B" then s = Left(s, Len(s) - 1)
+    last = Right(s, 1)
+    if last = "T" then
+        unit = unit * 1024
+    else if last = "M" then
+        unit = unit / 1024
+    end if
+    if last = "T" or last = "G" or last = "M" then s = Left(s, Len(s) - 1)
+    return Val(s) * unit
+end function
+
 sub onDiskResponse()
     res = m.diskTask.response
     m.diskTask = invalid
@@ -31,7 +49,7 @@ sub onDiskResponse()
     if frac > 1 then frac = 1
     m.diskUsed.width = 600 * frac
     m.diskUsed.color = "0x2E9BFFFF"
-    if frac > 0.9 then m.diskUsed.color = "0xFF5A5AFF"
+    if res.free < lowDiskBytes(res.total) then m.diskUsed.color = "0xFF5A5AFF"
     m.diskTrack.visible = true
     m.diskUsed.visible = true
 end sub

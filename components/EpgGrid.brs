@@ -55,7 +55,6 @@ sub gridInit()
         blocks = m.gridRowsNode.createChild("Group")
         m.gridRowNodes.Push({ bg: bg, label: lbl, blocks: blocks, y: y })
     end for
-    m.gridPref = regRead("tvh_config", "epgView", "list")
 end sub
 
 function halfHour(t as integer) as integer
@@ -67,7 +66,7 @@ function gridMinStart() as integer
     return halfHour(nowSeconds())
 end function
 
-sub setGridMode(on as boolean, remember = true as boolean)
+sub setGridMode(on as boolean)
     ' a search in either view ends when switching
     if m.searchText <> "" or m.searchOpen or m.gridSearch <> invalid then
         m.searchText = ""
@@ -80,10 +79,6 @@ sub setGridMode(on as boolean, remember = true as boolean)
         setSearchLayout(false)
     end if
     m.gridMode = on
-    if remember then
-        if on then m.gridPref = "grid" else m.gridPref = "list"
-        regWrite("tvh_config", "epgView", m.gridPref)
-    end if
     m.grid.visible = on
     m.chanBg.visible = not on
     m.channels.visible = not on

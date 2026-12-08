@@ -35,7 +35,7 @@ The app opens on a row of four large tiles: **Live TV** (the TV guide), **Record
 | ✱ (Options) | Same menu: Resume / Play from beginning / Mark as not played (when it has a resume point) / Sort / Media info / Refresh / Search / Delete. Up/Down choose (wrapping), Left/Right scroll the info, Back or ✱ close. Cancelling a sub-menu (delete, search, sort) returns to this menu |
 | Back | End the search if one is active, otherwise return to the home menu |
 
-The current date and time are shown at the top right of every screen except the player. The bottom of the details panel shows the number and total running time of all recordings (and of the matches while searching). Below that is the recording disk: the space used by recordings, the free space and the disk size, with a bar showing how full the disk is (red above 90%). These figures come from tvheadend's web interface feed (`/comet/poll`). If several disks or mount points are involved, they may not match the real storage.
+The current date and time are shown at the top right of every screen except the player. The bottom of the details panel shows the number and total running time of all recordings (and of the matches while searching). Below that is the recording disk: the space used by recordings, the free space and the disk size, with a bar showing how full the disk is. The bar turns red when free space falls below Settings → *Low disk warning* (default `50GB`; also e.g. `500MB`, `1TB`, `10%` of the disk, or `off`). These figures come from tvheadend's web interface feed (`/comet/poll`). If several disks or mount points are involved, they may not match the real storage.
 
 **Search** (✱ → Search...) opens a keyboard in place of the details panel, and the list filters as you type. It matches the title, episode and description (not the channel), ignoring case. See *Search keyboards* below. **Sort** from the ✱ menu. The options are newest first, oldest first, title A-Z or Z-A (ignoring a leading "The", "A" or "An" by default; the words are set in Settings → *Ignore when sorting by title*; episodes of the same title oldest first), channel (newest first within each channel), and longest or shortest first. The chosen sort order is remembered.
 
@@ -69,7 +69,7 @@ The timer editor also has **Start** and **End** for timers made this way (only *
 
 **TV guide**
 
-The guide has two views. **Instant Replay** switches between them, or use ✱ → *Grid view* / *List view*. The app remembers which one you used last.
+The guide has two views. **Instant Replay** switches between them, or use ✱ → *Grid view* / *List view*. Live TV always opens on the channel list.
 
 *Grid view:* channels are in a column on the left, and each channel's programmes are blocks along a timeline to the right.
 - **Layout:** the timeline covers two and a half hours, with times along the top. Blocks alternate between two shades so neighbouring programmes stand out. Programmes on now have a green background.
@@ -80,7 +80,7 @@ The guide has two views. **Instant Replay** switches between them, or use ✱ �
 - **Details:** the focused programme's title, time, length and description are shown below the grid.
 - **Actions:** OK opens the programme menu (record, cancel, watch live), Play watches the channel live, and Back returns to the home menu.
 
-*List view:* channels are on the left and the selected channel's programmes on the right. Each channel has a bar showing how far through its current programme it is, and a red dot before its name while it is recording (both update every minute). Programmes are marked Scheduled, Recording or Recorded. Right moves to the programmes, and Left or Back returns to the channels. OK (or ✱) opens the menu for what is selected. On a channel: *Watch live* and *Programmes*. On a programme: its details with *Watch live*, *Record* or *Edit timer* / *Cancel timer*. Both menus end with the guide's own items: *New timer...* (from the programme's times when on one), *Search...*, *End search* while searching, *Grid view* / *List view* and *Refresh*. Rewind/Fast Fwd page through a list. OK on a programme shows its details with **Record**, or for one with a timer **Edit timer** and **Cancel timer** (**Cancel timer & stop recording** while it records). **Edit timer** opens the same timer editor as the Timers screen; closing it (Close or Back) returns to the guide. Back on the channel list returns to the home menu.
+*List view:* channels are on the left and the selected channel's programmes on the right. Each channel has a bar showing how far through its current programme it is, and a red dot before its name while it is recording (both update every minute). Programmes are marked Scheduled, Recording or Recorded. Right moves to the programmes, and Left or Back returns to the channels. OK (or ✱) opens the menu for what is selected. On a channel: *Watch live* and *Programmes*. On a programme: its details with *Watch live*, *Record*, *Record series* (a tvheadend series rule, using the guide's series link, else the title) or *Edit timer* / *Cancel timer*. Both menus end with the guide's own items: *New timer...* (from the programme's times when on one), *Search...*, *End search* while searching, *Grid view* / *List view* and *Refresh*. Rewind/Fast Fwd page through a list. OK on a programme shows its details with **Record**, or for one with a timer **Edit timer** and **Cancel timer** (**Cancel timer & stop recording** while it records). **Edit timer** opens the same timer editor as the Timers screen; closing it (Close or Back) returns to the guide. Back on the channel list returns to the home menu.
 
 **Search** (✱ → Search...) replaces the channel list with a keyboard. After a short pause in typing (2+ letters) it lists programmes on all channels whose title or description contains the text, with their channel. With fewer than 2 letters (or after clearing the text) the list shows the selected channel's programmes again. Play or *Watch live* tunes a result that is on now.
 
@@ -114,7 +114,7 @@ Step presses add up: pressing Right three times quickly makes one 90-second jump
 
 **Control bar:** OK shows a row of icons above the progress bar: step back, rewind, play/pause, fast forward, step forward, stop, recording info, media info and picture size (for live TV: previous/next channel, stop, programme info, media info, picture size). Left/Right choose, OK selects, Back closes it; recording and media info show over the playing video without pausing it; it also closes itself after 10 seconds without a key press. (The system keeps ✱ for its own Options panel during video.)
 
-**Live TV:** Up/Down change channel; press several times to skip through, and the channel is tuned after a short pause. Back returns to the TV guide with that channel selected.
+**Live TV:** Play/Pause pauses the picture and resumes from the same point (tested for several minutes; if the stream has dropped by then it restarts at live). Up/Down change channel; press several times to skip through, and the channel is tuned after a short pause. Back returns to the TV guide with that channel selected.
 
 While scanning, the picture jumps to the scan position every two seconds (every four through the MPEG-2 converter, which restarts at each point; sound muted). OK plays from there; Back returns to where the scan started. tvheadend's play tickets expire after about five minutes; if a seek is refused, or the ticket is old, the app fetches a new one and restarts the stream at the right place. Allowing plain (Basic) HTTP authentication in tvheadend avoids tickets altogether.
 
@@ -163,6 +163,7 @@ Some Rokus show MPEG-2 small, with a green border. The optional proxy in `proxy/
 - **Jumps** (steps, scans, resume) restart the conversion at the new point, which takes a second or two.
 - **Login:** the app passes your tvheadend username and password; the proxy checks them with tvheadend, so no password is stored on the server.
 - **If the proxy can't be reached** the app plays direct, as before (use *Adjust picture size*).
+- **Recorded lengths:** tvheadend only knows a recording's scheduled times, so one cut short still shows its full length. The proxy measures each file with `ffprobe` (once, in the background, at low priority; the first pass over ~700 recordings takes about 15 minutes) and the app shows the real length, plus "(of 30m scheduled)" in the details when it is more than two minutes short. Results are cached in `~/.cache/tvh-proxy/durations.json`, keyed by file path and size.
 - **Setting:** Settings → *MPEG-2 converter*: `auto` (the tvheadend server, port 9983), `off`, or an address such as `192.168.1.245:9983`.
 
 Install on the server (needs Python 3, ffmpeg, and the service user in the `video` group for the hardware encoder):

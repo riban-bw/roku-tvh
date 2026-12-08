@@ -37,6 +37,7 @@ function configDefaults() as object
         mpeg2Proxy: "auto"
         resumeShared: "on"   ' resume points kept on the tvheadend server, shared by all Rokus
         tmdbKey: ""          ' themoviedb.org API key, for recording pictures
+        diskWarn: "50GB"     ' disk bar turns red below this much free space
     }
 end function
 
@@ -44,7 +45,7 @@ end function
 ' instead gives the names in lower case, and registry keys are case-sensitive,
 ' so settings such as skipBack were saved but never read back.)
 function configKeys() as object
-    return ["host", "port", "user", "pass", "skipBack", "skipFwd", "liveProfile", "sortIgnore", "mpeg2Proxy", "resumeShared", "tmdbKey"]
+    return ["host", "port", "user", "pass", "skipBack", "skipFwd", "liveProfile", "sortIgnore", "mpeg2Proxy", "resumeShared", "tmdbKey", "diskWarn"]
 end function
 
 function getConfig() as object
@@ -240,6 +241,7 @@ end function
 function formatLength(secs as dynamic) as string
     s = toInt(secs)
     if s <= 0 then return ""
+    if s < 60 then return s.ToStr() + "s"   ' e.g. a recording that failed almost at once
     mins = Int((s + 30) / 60)
     h = Int(mins / 60)
     mi = mins mod 60
@@ -408,6 +410,7 @@ function buildInfoLines(rec as object, secs as integer) as object
     if meta.Count() > 0 then lines.Push(meta.Join("  -  "))
     meta = []
     l = formatLength(rec.duration)
+    if l <> "" and rec.schedDuration <> invalid and rec.schedDuration - rec.duration > 120 then l = l + " (of " + formatLength(rec.schedDuration) + " scheduled)"
     if l <> "" then meta.Push("Length " + l)
     if rec.sizeText <> "" then meta.Push(rec.sizeText)
     if meta.Count() > 0 then lines.Push(meta.Join("  -  "))

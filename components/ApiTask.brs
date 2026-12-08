@@ -35,6 +35,8 @@ sub runTask()
         res = listEpg(cfg, toStr(req.channel), toStr(req.search))
     else if action = "epgmulti" then
         res = epgMulti(cfg, req.channels, toInt(req.from), toInt(req.to))
+    else if action = "durations" then
+        res = recordedLengths(cfg, req.base)
     else if action = "proxyinfo" then
         res = proxyInfo(cfg, req.base, req.kind, req.id)
     else if action = "diskspace" then
@@ -49,6 +51,8 @@ sub runTask()
         res = fetchImage(cfg, req.src)
     else if action = "record" then
         res = recordEvent(cfg, req.eventId)
+    else if action = "recordseries" then
+        res = recordSeries(cfg, req.eventId)
     else
         res = { ok: false, error: "Unknown action " + toStr(action) }
     end if
@@ -375,6 +379,16 @@ function diskSpace(cfg as object) as object
     return { ok: false, error: "No storage information." }
 end function
 
+'' The real length of each finished recording ({ uuid: seconds }), measured
+' by the proxy on the server; tvheadend itself only has the scheduled times.
+function recordedLengths(cfg as object, base as string) as object
+    res = doRequest(cfg, "GET", base + "/durations", "", true)
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    json = ParseJson(res.body)
+    if type(json) <> "roAssociativeArray" then return { ok: false, error: "bad reply" }
+    return { ok: true, lengths: json }
+end function
+
 ' Asks the MPEG-2 converter proxy which video codec a recording or channel
 ' uses: { ok, codec } (codec e.g. "mpeg2video" or "h264").
 function proxyInfo(cfg as object, base as string, kind as string, id as string) as object
@@ -399,6 +413,14 @@ end function
 
 function recordEvent(cfg as object, eventId as integer) as object
     res = httpRequest(cfg, "POST", "/api/dvr/entry/create_by_event", "event_id=" + eventId.ToStr() + "&config_uuid=")
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    return { ok: true }
+end function
+
+'' A series rule (autorec) from this programme: tvheadend uses the guide's
+' series link when there is one, otherwise the title on this channel.
+function recordSeries(cfg as object, eventId as integer) as object
+    res = httpRequest(cfg, "POST", "/api/dvr/autorec/create_by_series", "event_id=" + eventId.ToStr() + "&config_uuid=")
     if res.code <> 200 then return { ok: false, error: describeError(res) }
     return { ok: true }
 end function
@@ -529,6 +551,7 @@ function mapEntry(e as object) as object
         channel: toStr(e.channelname)
         start: toInt(start)
         duration: toInt(dur)
+        schedDuration: toInt(dur)   ' duration becomes the recorded length when the proxy knows it
         sizeText: formatSize(e.filesize)
         streamFormat: fmt
         media: mediaDetails(e, start, stopTime, dur)

@@ -65,7 +65,7 @@ function pip(params as object) as dynamic
     if m.chanList.Count() = 0 then loadChannels()
     applyPipLayout()
     if params.mode = "grid" then
-        setGridMode(true, false)
+        setGridMode(true)
         if idx >= 0 then
             m.gridChan = idx
             m.gridFocusTime = nowSeconds()
@@ -73,7 +73,7 @@ function pip(params as object) as dynamic
             gridAfterChannelMove()
         end if
     else
-        setGridMode(false, false)
+        setGridMode(false)
         if idx >= 0 then m.channels.jumpToItem = idx
         focusChannels()
     end if
@@ -187,11 +187,8 @@ function activate(params as dynamic) as dynamic
     m.gridCache = {}
     loadNowInfo()
     loadTimerStates()
-    if m.gridPref = "grid" then
-        if m.chanList.Count() = 0 then loadChannels()
-        setGridMode(true)
-        return true
-    end if
+    ' a new visit always starts at the channel list (Instant Replay: grid)
+    if m.gridMode then setGridMode(false)
     if m.searchText <> "" or m.searchOpen then
         endSearch()   ' a new visit starts at the channel list
         return true
@@ -707,6 +704,8 @@ sub onProgramSelected()
         m.progActions.Push("edittimer")
         labels.Push("Cancel timer")
         m.progActions.Push("cancel")
+        labels.Push("Record series")
+        m.progActions.Push("series")
     else if st = "recording" and ev.dvrUuid <> "" then
         labels.Push("Edit timer")
         m.progActions.Push("edittimer")
@@ -715,6 +714,8 @@ sub onProgramSelected()
     else
         labels.Push("Record")
         m.progActions.Push("record")
+        labels.Push("Record series")
+        m.progActions.Push("series")
     end if
     addGuideActions(labels, m.progActions, ev)
     showDialog(fullTitle(ev.title, ev.description), lines, labels, onProgramMenu)
@@ -783,6 +784,8 @@ sub onProgramMenu(idx as integer)
         watchLive()
     else if a = "record" then
         runAction({ action: "record", eventId: ev.eventId })
+    else if a = "series" then
+        runAction({ action: "recordseries", eventId: ev.eventId })
     else if a = "cancel" then
         showDialog("Cancel timer?", [ev.title, formatDate(ev.start)], ["Cancel timer", "Keep it"], onCancelConfirm, 1)
     else if a = "stop" then
