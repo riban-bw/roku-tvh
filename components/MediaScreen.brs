@@ -1,0 +1,486 @@
+' Video and Music from a DLNA media server (see DlnaTask). Folders are shown
+' as the server serves them; OK opens a folder, plays a video (in the
+' player) or plays a track here, followed by the rest of the folder.
+
+sub init()
+    m.list = m.top.findNode("list")
+    m.list.observeField("itemFocused", "onItemFocused")
+    m.list.observeField("itemSelected", "onItemSelected")
+    m.heading = m.top.findNode("heading")
+    m.count = m.top.findNode("count")
+    m.message = m.top.findNode("message")
+    m.hint = m.top.findNode("hint")
+    m.art = m.top.findNode("art")
+    m.artPlace = m.top.findNode("artPlace")
+    m.artIcon = m.top.findNode("artIcon")
+    m.detTitle = m.top.findNode("detTitle")
+    m.detMeta = m.top.findNode("detMeta")
+    m.nowPlaying = m.top.findNode("nowPlaying")
+    m.npState = m.top.findNode("npState")
+    m.npTitle = m.top.findNode("npTitle")
+    m.npArtist = m.top.findNode("npArtist")
+    m.npFill = m.top.findNode("npFill")
+    m.npTime = m.top.findNode("npTime")
+    m.audio = m.top.findNode("audio")
+    m.audio.notificationInterval = 1
+    m.audio.observeField("state", "onAudioState")
+    m.audio.observeField("position", "onAudioPosition")
+    m.audio.observeField("contentIndex", "onAudioIndex")
+    m.mode = "music"
+    m.server = invalid
+    m.stack = []        ' folders opened: { id, title, focus }
+    m.items = []        ' the current folder's items
+    m.total = 0
+    m.task = invalid
+    m.playlist = []     ' tracks playing: items
+    m.focusTarget = m.list
+end sub
+
+' ---------- Public ----------
+
+function activate(params as dynamic) as dynamic
+    newMode = params.mode
+    server = params.server
+    same = m.server <> invalid and m.server.control = server.control and m.mode = newMode
+    m.server = server
+    m.mode = newMode
+    if m.mode = "video" then
+        m.artIcon.uri = "pkg:/images/home_video.png"
+    else
+        m.artIcon.uri = "pkg:/images/home_music.png"
+    end if
+    if not same or m.stack.Count() = 0 then
+        rootId = server.music
+        title = "Music"
+        if m.mode = "video" then
+            rootId = server.video
+            title = "Video"
+        end if
+        m.stack = [{ id: rootId, title: title, focus: 0 }]
+        openFolder()
+    else if params.fromPlayer = true then
+        refreshRows()   ' back from the player
+    else
+        ' back from the home menu: the same folder, reloaded
+        m.stack.Peek().focus = m.list.itemFocused
+        openFolder()
+    end if
+    showHints()
+    m.list.setFocus(true)
+    return true
+end function
+
+' ---------- Loading a folder (in pages, so long ones show at once) ----------
+
+sub openFolder()
+    top = m.stack.Peek()
+    m.items = []
+    m.total = 0
+    m.list.content = CreateObject("roSGNode", "ContentNode")
+    m.message.text = "Loading..."
+    m.message.visible = true
+    showHeading()
+    showHints()
+    clearDetails()
+    loadPage(0)
+end sub
+
+sub loadPage(start as integer)
+    if m.task <> invalid then m.task.unobserveField("response")
+    m.task = CreateObject("roSGNode", "DlnaTask")
+    m.task.observeField("response", "onPage")
+    count = 100
+    if start > 0 then count = 500
+    m.task.request = { action: "browse", control: m.server.control, id: m.stack.Peek().id, start: start, count: count }
+    m.task.control = "RUN"
+end sub
+
+sub onPage(evt as object)
+    if m.task = invalid or not m.task.isSameNode(evt.getRoSGNode()) then return
+    res = m.task.response
+    m.task = invalid
+    if res = invalid then return
+    if res.id <> m.stack.Peek().id then return   ' left that folder meanwhile
+    if not res.ok then
+        m.message.text = "Could not open this folder." + Chr(10) + res.error
+        m.message.visible = true
+        return
+    end if
+    m.total = res.total
+    content = m.list.content
+    first = m.items.Count() = 0
+    for each it in res.items
+        if it.kind <> "image" and it.kind <> "other" then
+            m.items.Push(it)
+            c = content.createChild("ContentNode")
+            fillRow(c, it)
+        end if
+    end for
+    got = res.start + res.items.Count()
+    if first then
+        m.message.visible = m.items.Count() = 0 and got >= m.total
+        if m.message.visible then m.message.text = "Nothing here."
+        f = m.stack.Peek().focus
+        if f > 0 and f < m.items.Count() then m.list.jumpToItem = f
+        onItemFocused()
+    end if
+    showHeading()
+    if res.items.Count() > 0 and got < m.total then loadPage(got)
+end sub
+
+sub fillRow(c as object, it as object)
+    c.title = it.title
+    parts = []
+    badge = ""
+    if it.kind = "folder" then
+        if it.count = 1 then parts.Push("1 item") else if it.count > 0 then parts.Push(it.count.ToStr() + " items")
+    else if it.kind = "audio" then
+        if it.artist <> "" then parts.Push(it.artist)
+        if it.album <> "" then parts.Push(it.album)
+        if it.duration > 0 then parts.Push(formatDuration(it.duration))
+        badge = playingBadge(it)
+    else if it.kind = "video" then
+        if it.duration > 0 then parts.Push(formatLength(it.duration))
+        if it.size > 0 then parts.Push(formatSize(it.size))
+        if it.date <> "" then parts.Push(Left(it.date, 10))
+        p = resumePosition({ uuid: dlnaKey(it.url) })
+        if p > 0 then badge = formatDuration(p)
+    end if
+    fields = { line2: parts.Join("  -  "), badge: badge, badgeColor: "0x2E9BFFFF", w: 1000 }
+    if c.hasField("line2") then c.setFields(fields) else c.addFields(fields)
+end sub
+
+function playingBadge(it as object) as string
+    cur = currentTrack()
+    if cur = invalid or cur.url <> it.url then return ""
+    if m.audio.state = "paused" then return "Paused"
+    return "Playing"
+end function
+
+sub refreshRows()
+    content = m.list.content
+    if content = invalid then return
+    n = content.getChildCount()
+    if n > m.items.Count() then n = m.items.Count()
+    for i = 0 to n - 1
+        fillRow(content.getChild(i), m.items[i])
+    end for
+    onItemFocused()
+end sub
+
+sub showHeading()
+    names = []
+    for each f in m.stack
+        names.Push(f.title)
+    end for
+    ' the last few levels fit
+    while names.Count() > 3
+        names.Shift()
+        names[0] = "..."
+    end while
+    m.heading.text = names.Join("  " + Chr(8250) + "  ")
+    n = m.items.Count()
+    if n = 0 then
+        m.count.text = m.server.name
+    else
+        idx = m.list.itemFocused
+        if idx < 0 then idx = 0
+        m.count.text = (idx + 1).ToStr() + " of " + m.total.ToStr() + "   " + Chr(183) + "   " + m.server.name
+    end if
+end sub
+
+' ---------- Details ----------
+
+function focusedItem() as dynamic
+    i = m.list.itemFocused
+    if i < 0 or i >= m.items.Count() then return invalid
+    return m.items[i]
+end function
+
+sub clearDetails()
+    m.art.uri = ""
+    m.detTitle.text = ""
+    m.detMeta.text = ""
+end sub
+
+sub onItemFocused()
+    showHeading()
+    it = focusedItem()
+    if it = invalid then
+        clearDetails()
+        return
+    end if
+    m.detTitle.text = it.title
+    lines = []
+    if it.kind = "folder" then
+        if it.count = 1 then lines.Push("1 item") else if it.count > 0 then lines.Push(it.count.ToStr() + " items")
+    else
+        if it.artist <> "" then lines.Push(it.artist)
+        if it.album <> "" then lines.Push(it.album)
+        meta = []
+        if it.track > 0 then meta.Push("Track " + it.track.ToStr())
+        if it.duration > 0 then meta.Push(formatDuration(it.duration))
+        if it.size > 0 then meta.Push(formatSize(it.size))
+        if meta.Count() > 0 then lines.Push(meta.Join("  -  "))
+        meta = []
+        if it.resolution <> "" then meta.Push(it.resolution.Replace("x", " x "))
+        if it.date <> "" then
+            if it.kind = "audio" then meta.Push(Left(it.date, 4)) else meta.Push(Left(it.date, 10))
+        end if
+        if it.mime <> "" then meta.Push(Mid(it.mime, Instr(1, it.mime, "/") + 1).Replace("x-", ""))
+        if meta.Count() > 0 then lines.Push(meta.Join("  -  "))
+        if it.kind = "video" then
+            p = resumePosition({ uuid: dlnaKey(it.url) })
+            if p > 0 then lines.Push("Stopped at " + formatDuration(p))
+        end if
+    end if
+    ' leave room for what is playing
+    if m.nowPlaying.visible then m.detMeta.maxLines = 4 else m.detMeta.maxLines = 9
+    m.detMeta.text = lines.Join(Chr(10))
+    m.art.uri = it.art   ' the frame and icon show while it loads, or without one
+end sub
+
+' ---------- Opening and playing ----------
+
+sub onItemSelected()
+    it = focusedItem()
+    if it = invalid then return
+    if it.kind = "folder" then
+        m.stack.Peek().focus = m.list.itemFocused
+        m.stack.Push({ id: it.id, title: it.title, focus: 0 })
+        openFolder()
+    else if it.kind = "video" then
+        playVideo(it)
+    else if it.kind = "audio" then
+        playTracks(m.list.itemFocused)
+    end if
+end sub
+
+sub playVideo(it as object)
+    if it.url = "" then return
+    m.videoItem = it
+    p = resumePosition({ uuid: dlnaKey(it.url) })
+    if p > 0 then
+        showDialog(it.title, ["Stopped at " + formatDuration(p) + " of " + formatDuration(it.duration)], ["Resume from " + formatDuration(p), "Play from beginning"], onResumeChoice, 0)
+    else
+        startVideo(0)
+    end if
+end sub
+
+sub onResumeChoice(idx as integer)
+    if idx < 0 then return
+    p = 0
+    if idx = 0 then p = resumePosition({ uuid: dlnaKey(m.videoItem.url) })
+    startVideo(p)
+end sub
+
+sub startVideo(startPos as integer)
+    stopMusic()
+    it = m.videoItem
+    rec = {
+        uuid: dlnaKey(it.url)   ' resume points are kept on this Roku
+        title: it.title
+        subtitle: m.stack.Peek().title
+        description: ""
+        channel: ""
+        start: 0
+        duration: it.duration
+        sizeText: formatSize(it.size)
+        streamFormat: mediaFormat(it.mime, it.url)
+        directUrl: it.url
+        media: []
+        image: ""
+    }
+    m.top.playRequest = { rec: rec, start: startPos }
+end sub
+
+' streamFormat for the Roku from the DLNA mime type (or the file name).
+function mediaFormat(mime as string, url as string) as string
+    t = LCase(mime)
+    u = LCase(url)
+    if Instr(1, t, "matroska") > 0 or Right(u, 4) = ".mkv" then return "mkv"
+    if Instr(1, t, "mp2t") > 0 or t = "video/mpeg" or Right(u, 3) = ".ts" then return "ts"
+    if Instr(1, t, "mpegurl") > 0 then return "hls"
+    if t = "audio/mpeg" or Right(u, 4) = ".mp3" then return "mp3"
+    if Instr(1, t, "flac") > 0 or Right(u, 5) = ".flac" then return "flac"
+    if Instr(1, t, "wav") > 0 then return "wav"
+    if Instr(1, t, "wma") > 0 then return "wma"
+    return "mp4"
+end function
+
+' ---------- Music ----------
+
+' Play the folder's tracks from the one at list index idx.
+sub playTracks(idx as integer)
+    m.playlist = []
+    root = CreateObject("roSGNode", "ContentNode")
+    startAt = 0
+    for i = 0 to m.items.Count() - 1
+        it = m.items[i]
+        if it.kind = "audio" and it.url <> "" then
+            if i = idx then startAt = m.playlist.Count()
+            m.playlist.Push(it)
+            c = root.createChild("ContentNode")
+            c.url = it.url
+            c.title = it.title
+            c.streamFormat = mediaFormat(it.mime, it.url)
+            if it.art <> "" then c.HDPosterUrl = it.art
+        end if
+    end for
+    if m.playlist.Count() = 0 then return
+    m.audio.control = "stop"
+    m.audio.content = root
+    m.audio.contentIsPlaylist = true
+    m.audio.nextContentIndex = startAt
+    m.audio.control = "play"
+    m.nowPlaying.visible = true
+    showNowPlaying()
+    showHints()
+end sub
+
+function currentTrack() as dynamic
+    if m.playlist.Count() = 0 then return invalid
+    st = m.audio.state
+    if st = "stopped" or st = "none" or st = "finished" then return invalid
+    i = m.audio.contentIndex
+    if i < 0 or i >= m.playlist.Count() then return invalid
+    return m.playlist[i]
+end function
+
+sub stopMusic()
+    if m.playlist.Count() = 0 then return
+    m.audio.control = "stop"
+    m.playlist = []
+    m.nowPlaying.visible = false
+    refreshRows()
+    showHints()
+end sub
+
+sub toggleMusic()
+    st = m.audio.state
+    if st = "playing" or st = "buffering" then
+        m.audio.control = "pause"
+    else if st = "paused" then
+        m.audio.control = "resume"
+    end if
+end sub
+
+sub skipTrack(dir as integer)
+    i = m.audio.contentIndex + dir
+    if dir < 0 and m.audio.position > 5 then i = m.audio.contentIndex   ' restart this one first
+    if i < 0 then i = 0
+    if i >= m.playlist.Count() then return
+    m.audio.nextContentIndex = i
+    m.audio.control = "skipcontent"
+    if m.audio.state = "paused" then m.audio.control = "resume"
+end sub
+
+sub onAudioState()
+    st = m.audio.state
+    if st = "finished" or st = "stopped" then
+        if st = "finished" then
+            m.playlist = []
+            m.nowPlaying.visible = false
+        end if
+    else if st = "error" then
+        m.npState.text = "Could not play: " + m.audio.errorMsg
+    end if
+    showNowPlaying()
+    refreshRows()
+    showHints()
+end sub
+
+sub onAudioIndex()
+    showNowPlaying()
+    refreshRows()
+end sub
+
+sub onAudioPosition()
+    showNowPlaying()
+end sub
+
+sub showNowPlaying()
+    cur = currentTrack()
+    if cur = invalid then
+        if m.playlist.Count() = 0 then m.nowPlaying.visible = false
+        return
+    end if
+    m.nowPlaying.visible = true
+    st = m.audio.state
+    label = "Now playing"
+    if st = "paused" then label = "Paused"
+    if st = "buffering" then label = "Loading"
+    n = m.playlist.Count()
+    if n > 1 then label = label + "   " + Chr(183) + "   " + (m.audio.contentIndex + 1).ToStr() + " of " + n.ToStr()
+    m.npState.text = label
+    m.npTitle.text = cur.title
+    who = []
+    if cur.artist <> "" then who.Push(cur.artist)
+    if cur.album <> "" then who.Push(cur.album)
+    m.npArtist.text = who.Join("  " + Chr(183) + "  ")
+    secs = 0
+    p = m.audio.position
+    if p <> invalid then secs = Int(p)
+    dur = cur.duration
+    if dur <= 0 and m.audio.duration <> invalid then dur = Int(m.audio.duration)
+    if dur > 0 then
+        f = secs / dur
+        if f > 1 then f = 1
+        m.npFill.width = Int(600 * f)
+        m.npTime.text = formatDuration(secs) + " / " + formatDuration(dur)
+    else
+        m.npFill.width = 0
+        m.npTime.text = formatDuration(secs)
+    end if
+end sub
+
+' ---------- Hints and keys ----------
+
+sub showHints()
+    back = "{back}  Up a folder"
+    if m.stack.Count() <= 1 then back = "{back}  Home"
+    if m.mode = "music" and m.playlist.Count() > 0 then
+        showHint(m.hint, "OK  Open / play      {play}  Pause / resume      {left}{right}  Previous / next track      {rew}{fwd}  Page      *  Stop      " + back)
+    else
+        showHint(m.hint, "OK  Open / play      {rew}{fwd}  Page      " + back)
+    end if
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    if key = "back" then
+        if m.stack.Count() > 1 then
+            m.stack.Pop()
+            openFolder()
+            showHints()
+        else
+            stopMusic()   ' music plays while you browse it, not elsewhere
+            m.top.exitRequest = true
+        end if
+        return true
+    else if key = "play" then
+        if m.playlist.Count() > 0 then
+            toggleMusic()
+        else
+            onItemSelected()
+        end if
+        return true
+    else if key = "options" then
+        stopMusic()
+        return true
+    else if key = "left" or key = "right" then
+        if m.playlist.Count() > 0 then
+            if key = "left" then skipTrack(-1) else skipTrack(1)
+        end if
+        return true
+    else if key = "rewind" then
+        listPage(m.list, -1, 7)
+        return true
+    else if key = "fastforward" then
+        listPage(m.list, 1, 7)
+        return true
+    else if key = "up" or key = "down" then
+        return listWrapKey(m.list, key)
+    end if
+    return false
+end function

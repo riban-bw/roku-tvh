@@ -121,6 +121,10 @@ function start(req as object) as dynamic
     m.video.mute = false
     ' MPEG-2 goes through the converter proxy once it is known to be MPEG-2
     m.proxyBase = proxyBaseUrl(cfg)
+    ' a DLNA video plays straight from its server (not via tvheadend)
+    m.directUrl = ""
+    if not m.live and m.rec.directUrl <> invalid then m.directUrl = m.rec.directUrl
+    if m.directUrl <> "" then m.proxyBase = ""
     if m.live then m.mpegKey = "ch:" + m.channel else m.mpegKey = m.rec.uuid
     m.viaProxy = false
     m.proxyBroken = false
@@ -199,6 +203,11 @@ sub loadStream(startPos as integer)
         return
     end if
     if m.urlTask <> invalid then m.urlTask.unobserveField("response")
+    if m.directUrl <> "" then
+        m.urlTask = invalid
+        playUrl({ ok: true, url: m.directUrl, ticket: false, headers: [] })
+        return
+    end if
     m.urlTask = CreateObject("roSGNode", "ApiTask")
     m.urlTask.observeField("response", "onUrlResponse")
     if m.live then
@@ -215,6 +224,10 @@ sub onUrlResponse(evt as object)
     res = m.urlTask.response
     m.urlTask = invalid
     if not m.active or res = invalid then return
+    playUrl(res)
+end sub
+
+sub playUrl(res as object)
     if not res.ok then
         fail("Could not start playback." + Chr(10) + res.error)
         return
@@ -227,7 +240,8 @@ sub onUrlResponse(evt as object)
     c.title = m.rec.title
     c.streamFormat = m.rec.streamFormat
     if m.live then c.Live = true
-    if m.duration > 0 and not m.live then c.length = m.duration
+    ' a DLNA server's length may be missing or wrong: the Roku reads the file's
+    if m.duration > 0 and not m.live and m.directUrl = "" then c.length = m.duration
     if res.headers.Count() > 0 then c.HttpHeaders = res.headers
     if LCase(Left(res.url, 6)) = "https:" then c.HttpCertificatesFile = "common:/certs/ca-bundle.crt"
     if m.loadStart > 0 and not m.live then c.PlayStart = m.loadStart
@@ -414,7 +428,7 @@ sub onVideoPosition()
         end if
     end if
     vd = m.video.duration
-    if vd > m.duration and not m.viaProxy then m.duration = vd
+    if not m.viaProxy and (vd > m.duration or (m.directUrl <> "" and vd > 0)) then m.duration = vd
     if Abs(m.position - m.lastSaved) >= 15 then savePos()
     if m.osd.visible then updateOsd()
 end sub

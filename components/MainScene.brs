@@ -7,6 +7,12 @@ sub init()
     m.timers = m.top.findNode("timers")
     m.epg = m.top.findNode("epg")
     m.home = m.top.findNode("home")
+    m.media = m.top.findNode("media")
+    m.media.observeField("playRequest", "onMediaPlay")
+    m.media.observeField("exitRequest", "onViewBack")
+    m.dlna = invalid       ' the DLNA server when it answered: { name, control, video, music }
+    m.dlnaTask = invalid
+    m.mediaMode = "video"
     m.home.observeField("choose", "onHomeChoose")
     m.home.observeField("exitRequest", "onExitRequest")
 
@@ -47,6 +53,7 @@ sub showOnly(screen as object)
     m.timers.visible = false
     m.epg.visible = false
     m.home.visible = false
+    m.media.visible = false
     screen.visible = true
     m.clock.visible = not screen.isSameNode(m.player)
 end sub
@@ -58,6 +65,53 @@ end sub
 sub showHome()
     showOnly(m.home)
     m.home.callFunc("activate", { selected: m.lastView })
+    checkDlna()
+end sub
+
+' ---------- DLNA media server (Video and Music on the home menu) ----------
+
+' Ask the configured server what it has; the tiles follow the answer.
+sub checkDlna()
+    loc = getConfig().dlnaServer.Trim()
+    if loc = "" then
+        m.dlna = invalid
+        m.home.callFunc("setMedia", { video: false, music: false })
+        return
+    end if
+    if m.dlnaTask <> invalid then return
+    m.dlnaTask = CreateObject("roSGNode", "DlnaTask")
+    m.dlnaTask.observeField("response", "onDlnaProbe")
+    m.dlnaTask.request = { action: "probe", location: loc }
+    m.dlnaTask.control = "RUN"
+end sub
+
+sub onDlnaProbe()
+    res = m.dlnaTask.response
+    m.dlnaTask = invalid
+    if res <> invalid and res.ok and (res.video <> "" or res.music <> "") then
+        m.dlna = res
+        m.home.callFunc("setMedia", { video: res.video <> "", music: res.music <> "" })
+    else
+        m.dlna = invalid
+        m.home.callFunc("setMedia", { video: false, music: false })
+    end if
+end sub
+
+sub showMedia(mode as string, fromPlayer = false as boolean)
+    if m.dlna = invalid then
+        showHome()
+        return
+    end if
+    m.mediaMode = mode
+    m.lastView = mode
+    showOnly(m.media)
+    m.media.callFunc("activate", { mode: mode, server: m.dlna, fromPlayer: fromPlayer })
+end sub
+
+sub onMediaPlay()
+    m.playerReturn = "media"
+    showOnly(m.player)
+    m.player.callFunc("start", m.media.playRequest)
 end sub
 
 sub onHomeChoose()
@@ -66,6 +120,8 @@ sub onHomeChoose()
         showEpg()
     else if target = "timers" then
         showTimers()
+    else if target = "video" or target = "music" then
+        showMedia(target)
     else if target = "settings" then
         m.lastView = "settings"
         showSettings()
@@ -137,6 +193,8 @@ sub onPlayerFinished()
     if m.playerReturn = "epg" then
         showOnly(m.epg)
         m.epg.callFunc("refocus", { channel: m.player.lastChannel })
+    else if m.playerReturn = "media" then
+        showMedia(m.mediaMode, true)
     else
         showRecordings(false)
     end if

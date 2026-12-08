@@ -38,6 +38,7 @@ function configDefaults() as object
         resumeShared: "on"   ' resume points kept on the tvheadend server, shared by all Rokus
         tmdbKey: ""          ' themoviedb.org API key, for recording pictures
         diskWarn: "50GB"     ' disk bar turns red below this much free space
+        dlnaServer: ""       ' DLNA media server (description URL or host:port) for Video and Music
     }
 end function
 
@@ -45,7 +46,7 @@ end function
 ' instead gives the names in lower case, and registry keys are case-sensitive,
 ' so settings such as skipBack were saved but never read back.)
 function configKeys() as object
-    return ["host", "port", "user", "pass", "skipBack", "skipFwd", "liveProfile", "sortIgnore", "mpeg2Proxy", "resumeShared", "tmdbKey", "diskWarn"]
+    return ["host", "port", "user", "pass", "skipBack", "skipFwd", "liveProfile", "sortIgnore", "mpeg2Proxy", "resumeShared", "tmdbKey", "diskWarn", "dlnaServer"]
 end function
 
 function getConfig() as object
@@ -126,13 +127,27 @@ end function
 ' saved while shared are also kept in "tvh_shared_pos" until the list next
 ' reloads from the server, so the list shows them straight away.
 
+' Resume points of DLNA videos are kept on this Roku under a short key
+' made from the video's URL (the registry is small).
+function dlnaKey(url as string) as string
+    ba = CreateObject("roByteArray")
+    ba.FromAsciiString(url)
+    d = CreateObject("roEVPDigest")
+    d.Setup("md5")
+    return "dlna:" + Left(d.Process(ba), 16)
+end function
+
+function isDlnaKey(uuid as string) as boolean
+    return Left(uuid, 5) = "dlna:"
+end function
+
 function sharedPositions() as boolean
     return getConfig().resumeShared <> "off"
 end function
 
 ' rec: a recording (its playPos is the server's value).
 function resumePosition(rec as object) as integer
-    if sharedPositions() then
+    if sharedPositions() and not isDlnaKey(rec.uuid) then
         v = regRead("tvh_shared_pos", rec.uuid, "")
         if v <> "" then return v.ToInt()
         if rec.playPos <> invalid and rec.playPos > 0 then return rec.playPos
@@ -144,7 +159,7 @@ function resumePosition(rec as object) as integer
 end function
 
 sub savePosition(uuid as string, secs as integer)
-    if sharedPositions() then
+    if sharedPositions() and not isDlnaKey(uuid) then
         regWrite("tvh_shared_pos", uuid, secs.ToStr())
         regDelete("tvh_positions", uuid)
         sendSharedPosition(uuid, secs)
@@ -155,7 +170,7 @@ end sub
 
 sub clearPosition(uuid as string)
     regDelete("tvh_positions", uuid)
-    if sharedPositions() then
+    if sharedPositions() and not isDlnaKey(uuid) then
         regWrite("tvh_shared_pos", uuid, "0")
         sendSharedPosition(uuid, 0)
     end if

@@ -13,6 +13,7 @@ sub init()
         { id: "resumeShared", label: "Resume points", hint: "", secret: false }
         { id: "tmdbKey", label: "TMDB API key (recording pictures)", hint: "A free API key (v3) from themoviedb.org: Settings > API in your account there. Pictures are looked up by title for recordings that tvheadend has none for. Leave empty to turn this off. This product uses the TMDB API but is not endorsed or certified by TMDB.", secret: false }
         { id: "diskWarn", label: "Low disk warning", hint: "The disk bar under Recordings and Timers turns red when free space falls below this, e.g. 50GB, 500MB, 1TB or 10% (of the disk). off = never.", secret: false }
+        { id: "dlnaServer", label: "DLNA media server (Video, Music)", hint: "The address of a DLNA / UPnP media server, e.g. 192.168.1.245:8200 or its description URL. Leave empty to turn Video and Music off.", secret: false }
         { id: "mpeg2Proxy", label: "MPEG-2 converter", hint: "The proxy service that converts MPEG-2 to H.264. auto = the tvheadend server on port 9983; off = never use it; or an address such as 192.168.1.245:9983.", secret: false }
     ]
     m.kbd = invalid
@@ -37,6 +38,14 @@ sub buildList()
             if v = "" and f.id = "liveProfile" then v = "(server default)"
             if v = "" and f.id = "sortIgnore" then v = "(nothing)"
             if v = "" and f.id = "mpeg2Proxy" then v = "off"
+            if f.id = "dlnaServer" then
+                if v = "" then
+                    v = "(off)"
+                else
+                    n = regRead("tvh", "dlnaName", "")
+                    if n <> "" then v = n + "  (" + hostOf(v) + ")"
+                end if
+            end if
             if f.id = "resumeShared" then
                 if v = "off" then v = "this Roku only" else v = "shared (tvheadend server)"
             end if
@@ -56,6 +65,10 @@ sub onItemSelected()
     m.editing = f
     if f.id = "liveProfile" then
         chooseProfile()
+        return
+    end if
+    if f.id = "dlnaServer" then
+        findDlnaServers()
         return
     end if
     if f.id = "resumeShared" then
@@ -96,6 +109,7 @@ sub onKeyboardButton()
         end if
         m.cfg[f.id] = v
         setConfigValue(f.id, v)
+        if f.id = "dlnaServer" then regWrite("tvh", "dlnaName", "")
         buildList()
     end if
     closeKeyboard()
@@ -163,6 +177,76 @@ sub onProfileChoice(idx as integer)
     end if
     m.cfg.liveProfile = v
     setConfigValue("liveProfile", v)
+    buildList()
+end sub
+
+' ---------- DLNA media server: pick one found on the network ----------
+
+sub findDlnaServers()
+    showDialog("DLNA media server", ["Looking for media servers on your network..."], ["Cancel"], onDlnaSearchCancel, 0)
+    m.dlnaTask = CreateObject("roSGNode", "DlnaTask")
+    m.dlnaTask.observeField("response", "onDlnaServers")
+    m.dlnaTask.request = { action: "discover" }
+    m.dlnaTask.control = "RUN"
+end sub
+
+sub onDlnaSearchCancel(idx as integer)
+    if m.dlnaTask <> invalid then m.dlnaTask.unobserveField("response")
+    m.dlnaTask = invalid
+end sub
+
+sub onDlnaServers()
+    if m.dlnaTask = invalid then return
+    res = m.dlnaTask.response
+    m.dlnaTask = invalid
+    m.dlnaChoices = []
+    labels = []
+    sel = -1
+    for each s in res.servers
+        m.dlnaChoices.Push(s)
+        labels.Push(s.name + "   (" + hostOf(s.location) + ")")
+        if s.location = m.cfg.dlnaServer or hostOf(s.location) = m.cfg.dlnaServer then sel = labels.Count() - 1
+    end for
+    m.dlnaChoices.Push({ name: "*type*" })
+    labels.Push("Type an address...")
+    m.dlnaChoices.Push({ name: "*off*" })
+    labels.Push("Off (no Video or Music)")
+    if sel < 0 then
+        sel = 0
+        if m.cfg.dlnaServer = "" then sel = labels.Count() - 1
+    end if
+    msg = "Choose the media server whose videos and music appear under Video and Music on the home menu."
+    if res.servers.Count() = 0 then msg = "No media servers answered. Type the address of one (e.g. 192.168.1.245:8200), or turn this off."
+    closeDialog(false)
+    showDialog("DLNA media server", [msg], labels, onDlnaChoice, sel)
+end sub
+
+' "http://192.168.1.245:8200/rootDesc.xml" -> "192.168.1.245:8200"
+function hostOf(url as string) as string
+    s = url
+    p = Instr(1, s, "://")
+    if p > 0 then s = Mid(s, p + 3)
+    p = Instr(1, s, "/")
+    if p > 0 then s = Left(s, p - 1)
+    return s
+end function
+
+sub onDlnaChoice(idx as integer)
+    if idx < 0 then return
+    c = m.dlnaChoices[idx]
+    if c.name = "*type*" then
+        openKeyboard(m.editing)
+        return
+    end if
+    v = ""
+    name = ""
+    if c.name <> "*off*" then
+        v = c.location
+        name = c.name
+    end if
+    m.cfg.dlnaServer = v
+    setConfigValue("dlnaServer", v)
+    regWrite("tvh", "dlnaName", name)
     buildList()
 end sub
 

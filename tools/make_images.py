@@ -159,6 +159,19 @@ def home_icons(size=200):
     d.ellipse([2.9 * u, 2.9 * u, 13.1 * u, 13.1 * u], fill=W)
     d.ellipse([5.8 * u, 5.8 * u, 10.2 * u, 10.2 * u], fill=(0, 0, 0, 0))
     save(im, "settings")
+    # video (DLNA): a play button in a rounded frame
+    im, d = new()
+    d.rounded_rectangle([1.5 * u, 3 * u, 14.5 * u, 13 * u], radius=int(1.2 * u), outline=W, width=lw)
+    d.polygon([(6.4 * u, 5.4 * u), (6.4 * u, 10.6 * u), (11 * u, 8 * u)], fill=W)
+    save(im, "video")
+    # music (DLNA): two beamed quavers
+    im, d = new()
+    d.ellipse([2.2 * u, 10.2 * u, 6.2 * u, 13.4 * u], fill=W)
+    d.ellipse([9.2 * u, 8.6 * u, 13.2 * u, 11.8 * u], fill=W)
+    d.rectangle([5.3 * u, 3.6 * u, 6.2 * u, 11.8 * u], fill=W)
+    d.rectangle([12.3 * u, 2 * u, 13.2 * u, 10.2 * u], fill=W)
+    d.polygon([(5.3 * u, 3.6 * u), (13.2 * u, 2 * u), (13.2 * u, 4.4 * u), (5.3 * u, 6 * u)], fill=W)
+    save(im, "music")
 
 def rec_dot(size=20):
     """Red dot marking a programme that is scheduled to record."""

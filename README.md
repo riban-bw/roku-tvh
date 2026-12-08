@@ -16,12 +16,13 @@ VDR is a Roku SceneGraph channel for tvheadend. Use it to browse and watch finis
 - A list of finished recordings, newest first. It reloads each time you open it, and then keeps itself current from tvheadend's push messages (the same `/comet/poll` feed its web interface uses): a recording that finishes, is deleted or renamed appears straight away, resume points saved by another Roku or Kodi update as they change, and the disk bar follows the free space. Without push messages it reloads every minute. Each row shows the title, subtitle, channel, date, length and a progress bar if you have watched part of it. A side panel shows the full details and description of the selected recording. **Left/Right** scroll the details when they don't fit (a bar at the side shows where you are). At the top of the panel is a picture, with its space kept even when there isn't one so the text doesn't jump about: tvheadend's own when the guide data has one (UK Freeview data has none), otherwise one from TMDB (themoviedb.org) if Settings → *TMDB API key* is set. TMDB is searched by title: films use the year at the start of their description, and other programmes must match the title exactly so a news bulletin doesn't get some other show's picture. Answers are cached, so each title is looked up once. The tvheadend login is only ever sent to the tvheadend server. *This product uses the TMDB API but is not endorsed or certified by TMDB.*
 - Play, pause, stop, fast forward, rewind, step forward and step back, info, and delete.
 - Remembers where you stopped. Picking that recording again offers **Resume from H:MM:SS** or **Play from beginning**. When you watch to the end, the saved position is cleared.
+- **Video** and **Music** from a DLNA (UPnP AV) media server such as MiniDLNA/ReadyMedia, Jellyfin, Plex or Gerbera, set in Settings → *DLNA media server*. See *DLNA media server* below.
 
 ## Remote controls
 
 **Home menu**
 
-The app opens on a row of four large tiles: **Live TV** (the TV guide), **Recordings**, **Timers** and **Settings**. Left/Right move between them and OK opens one. This menu is the only way to switch views. Back in any view (or leaving Settings) returns here with the view you were last in highlighted (Recordings at startup). Back on the home menu asks whether to exit.
+The app opens on a row of large tiles: **Live TV** (the TV guide), **Recordings**, **Timers**, **Video** and **Music** (only when a DLNA media server is set up, answering and has that kind of media) and **Settings**. Left/Right move between them and OK opens one. This menu is the only way to switch views. Back in any view (or leaving Settings) returns here with the view you were last in highlighted (Recordings at startup). Back on the home menu asks whether to exit.
 
 **Recordings list**
 
@@ -204,6 +205,26 @@ Notes:
 - The Pi's H.264 encoder is hardware, but tvheadend decodes MPEG-2 in software (libav). That is fine for SD but heavy for HD MPEG-2 on older Pis.
 - The encoder handles only a few streams at once. Live viewing and transcoded recordings share it.
 
+**Video and Music**
+
+| Key | Action |
+|---|---|
+| OK | Open a folder; play a video (offering to resume if you stopped part way); play a track, then the rest of the folder |
+| Play/Pause | Music: pause / resume. Otherwise the same as OK |
+| Left / Right | Music: previous / next track (Left restarts the track first if it is more than 5 seconds in) |
+| Rewind / Fast Fwd | Page up / page down |
+| ✱ (Options) | Stop the music |
+| Back | Up a folder; at the top, back to the home menu (stopping the music) |
+
+## DLNA media server
+
+Settings → *DLNA media server* searches the network (SSDP) and lists the media servers that answer, with **Type an address...** (e.g. `192.168.1.245:8200`, or the full description URL; a bare address is taken as MiniDLNA's `/rootDesc.xml`) and **Off**.
+
+- **Video** and **Music** tiles appear on the home menu each time it is shown, if the server answers and has that kind of media: its top-level *Video* / *Music* folders (MiniDLNA keeps them in `2` and `1` even when it shows only one at the top). A folder with nothing in it is left out, so a MiniDLNA serving only music shows just **Music**.
+- Folders are shown as the server serves them (MiniDLNA: *Album*, *All Music*, *Artist*, *Folders*, *Genre*...). Long folders load in pages of 500, so they open at once. The side panel shows the album art, artist, album, track, length, size, year and format. Coming back from the home menu reopens the same folder, reloaded.
+- **Videos** play in the normal player, straight from the media server (not through tvheadend or the MPEG-2 converter), so they must be in a format the Roku plays (MP4/MKV with H.264/HEVC, etc.). Resume points are kept on this Roku only.
+- **Music** plays in the Music view, with what is playing, its position and the track number in the folder at the bottom of the panel. It keeps playing while you browse other folders and stops when you leave Music.
+
 ## Notes
 
 - **Resume points** (Settings → *Resume points*):
@@ -228,7 +249,9 @@ components/EpgGrid.brs          TV guide grid (timeline) view
 components/SearchKeyboard.*     search keyboard
 components/SpinDialog.*         spin-wheel picker (timer times)
 components/PlayerScreen.*       video + custom transport controls + resume saving
-components/SettingsScreen.*     server / login / step sizes
+components/SettingsScreen.*     server / login / step sizes / DLNA server search
+components/MediaScreen.*        Video and Music: DLNA folders, music playback
+components/DlnaTask.*           DLNA: SSDP search, device description, ContentDirectory browsing
 components/ApiTask.*            HTTP calls to tvheadend (list, delete, play URL)
 components/common/              shared helpers (registry, formatting, dialogs, disk usage, timer editor, new timer, time picking)
 tools/make_images.py            regenerates icons/splash

@@ -8,6 +8,7 @@
         <SettingsScreen id="settings" visible="false" />
         <TimersScreen id="timers" visible="false" />
         <EpgScreen id="epg" visible="false" />
+        <MediaScreen id="media" visible="false" />
         <PlayerScreen id="player" visible="false" />
         <!-- date and time, top right of every screen except the player -->
         <Label id="clock" translation="[1030,14]" width="800" horizAlign="right" font="font:SmallSystemFont" color="0xD8DEE4FF" />

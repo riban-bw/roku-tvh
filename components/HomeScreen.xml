@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Top-level menu: four large tiles (Live TV, Recordings, Timers, Settings).
+<!-- Top-level menu: large tiles (Live TV, Recordings, Timers, [Video, Music,] Settings).
      Left/Right move, OK opens the view, Back offers to exit. -->
 <component name="HomeScreen" extends="Group">
     <interface>
         <function name="activate" />
-        <!-- "epg", "recordings" or "timers" -->
+        <function name="setMedia" />
+        <!-- "epg", "recordings", "timers", "video", "music" or "settings" -->
         <field id="choose" type="string" alwaysNotify="true" />
         <field id="exitRequest" type="boolean" alwaysNotify="true" />
     </interface>
