@@ -41,6 +41,8 @@ sub runTask()
         res = diskSpace(cfg)
     else if action = "timerCreate" then
         res = createTimer(cfg, req.conf)
+    else if action = "image" then
+        res = fetchImage(cfg, req.src)
     else if action = "record" then
         res = recordEvent(cfg, req.eventId)
     else
@@ -485,7 +487,75 @@ function mapEntry(e as object) as object
         sizeText: formatSize(e.filesize)
         streamFormat: fmt
         media: mediaDetails(e, start, stopTime, dur)
+        image: recordingImage(e)
     }
+end function
+
+' The recording's picture from the guide, if any: tvheadend's image cache
+' path ("imagecache/123") or a web address.
+function recordingImage(e as object) as string
+    for each f in ["image", "fanart_image"]
+        v = toStr(e[f])
+        if v <> "" then return v
+    end for
+    return ""
+end function
+
+' Downloads an image to tmp:/ (once) so a Poster can show it. The server's
+' own images may need the login, which a Poster cannot send; the login is
+' only ever sent to the tvheadend server, not to other sites.
+function fetchImage(cfg as object, src as string) as object
+    base = tvhBaseUrl(cfg)
+    if LCase(Left(src, 7)) = "http://" or LCase(Left(src, 8)) = "https://" then
+        url = src
+    else
+        s = src
+        if Left(s, 1) = "/" then s = Mid(s, 2)
+        url = base + "/" + s
+    end if
+    own = LCase(Left(url, Len(base) + 1)) = LCase(base + "/")
+    d = CreateObject("roEVPDigest")
+    d.Setup("md5")
+    ba = CreateObject("roByteArray")
+    ba.FromAsciiString(url)
+    ext = ".jpg"
+    if Instr(1, LCase(url), ".png") > 0 then ext = ".png"
+    path = "tmp:/img_" + d.Process(ba) + ext
+    fs = CreateObject("roFileSystem")
+    if fs.Exists(path) then return { ok: true, src: src, path: path }
+    code = fetchToFile(cfg, url, path, own, false)
+    if code = 401 and own and cfg.user <> "" then code = fetchToFile(cfg, url, path, own, true)
+    if code = 200 then return { ok: true, src: src, path: path }
+    fs.Delete(path)
+    return { ok: false, src: src, error: "HTTP " + code.ToStr() }
+end function
+
+function fetchToFile(cfg as object, url as string, path as string, withLogin as boolean, useBasic as boolean) as integer
+    port = CreateObject("roMessagePort")
+    xfer = CreateObject("roUrlTransfer")
+    xfer.SetMessagePort(port)
+    xfer.SetUrl(url)
+    if LCase(Left(url, 6)) = "https:" then
+        xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
+        xfer.InitClientCertificates()
+    end if
+    if withLogin and cfg.user <> "" then
+        if useBasic then
+            xfer.AddHeader("Authorization", basicAuthHeader(cfg))
+        else
+            xfer.SetUserAndPassword(cfg.user, cfg.pass)
+        end if
+    end if
+    if not xfer.AsyncGetToFile(path) then return -1
+    while true
+        msg = wait(15000, port)
+        if msg = invalid then
+            xfer.AsyncCancel()
+            return -1
+        end if
+        if type(msg) = "roUrlEvent" and msg.GetInt() = 1 then return msg.GetResponseCode()
+    end while
+    return -1
 end function
 
 ' ---------- HTTP ----------

@@ -4,6 +4,9 @@ sub init()
     m.message = m.top.findNode("message")
     m.list.observeField("itemSelected", "onItemSelected")
     m.list.observeField("itemFocused", "onItemFocused")
+    ' while a held key scrolls the list, itemFocused only changes when it
+    ' stops; currFocusRow follows the scroll, so the scroll bar can too
+    if m.list.hasField("currFocusRow") then m.list.observeField("currFocusRow", "onFocusRowMoving")
     m.details = m.top.findNode("details")
     m.detTitle = m.top.findNode("detTitle")
     m.detSub = m.top.findNode("detSub")
@@ -181,7 +184,7 @@ sub startSearch()
     m.searchPanel.visible = true
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
-    showHint(m.hint, "Matches title, episode, channel and description      {left}/{back}  Results      {rew}  Delete      {fwd}  Space      *  Clear text")
+    showHint(m.hint, "Matches title, episode, channel and description      {left}  Results      {back}  Cancel search      {rew}  Delete      {fwd}  Space      *  Clear text")
 end sub
 
 sub showDetailsPanel()
@@ -213,8 +216,7 @@ sub closeSearchEntry()
         endSearch()
         return
     end if
-    showDetailsPanel()
-    m.list.setFocus(true)
+    m.list.setFocus(true)   ' the keyboard stays on screen until the search ends
     showHint(m.hint, "OK  Edit / cancel timer      {right}  Edit search      {rew}{fwd}  Page      *  Menu      {back}  End search")
 end sub
 
@@ -249,12 +251,19 @@ sub fillRow(c as object, t as object)
     if c.hasField("timer") then c.setFields(fields) else c.addFields(fields)
 end sub
 
-sub updateHeader()
+sub onFocusRowMoving()
+    r = m.list.currFocusRow
+    if r = invalid or r < 0 then return
+    updateHeader(Int(r + 0.5))
+end sub
+
+sub updateHeader(at = -1 as integer)
     n = 0
     if m.list.content <> invalid then n = m.list.content.getChildCount()
     h = "Timers"
     if m.searchText <> "" then h = "Search: " + Chr(34) + m.searchText + Chr(34)
     idx = m.list.itemFocused
+    if at >= 0 then idx = at
     if idx < 0 then idx = 0
     if n > 0 then h = h + "  " + Chr(183) + "  " + (idx + 1).ToStr() + " of " + n.ToStr()
     m.header.text = h
@@ -367,7 +376,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if m.searchOpen then
         ' keys the keyboard did not use
-        if key = "back" or key = "left" then
+        if key = "back" then
+            endSearch()
+        else if key = "left" then
             closeSearchEntry()
         else if key = "options" then
             m.searchKb.text = ""
@@ -375,7 +386,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return true
     end if
     if key = "back" then
-        if m.searchText <> "" then
+        if m.searchText <> "" or m.searchPanel.visible then
             endSearch()
         else
             m.top.exitRequest = true   ' back to the home menu

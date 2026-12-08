@@ -25,6 +25,17 @@ sub init()
     m.detDesc = m.top.findNode("detDesc")
 
     m.list.observeField("itemFocused", "onItemFocused")
+    m.detImage = m.top.findNode("detImage")
+    m.detText = m.top.findNode("detText")
+    m.imageTimer = m.top.findNode("imageTimer")
+    m.imageTimer.observeField("fire", "onImageTimer")
+    m.imgWant = ""      ' image wanted for the focused recording
+    m.imgShown = ""
+    m.imgFailed = {}
+    m.imgTask = invalid
+    ' while a held key scrolls the list, itemFocused only changes when it
+    ' stops; currFocusRow follows the scroll, so the scroll bar can too
+    if m.list.hasField("currFocusRow") then m.list.observeField("currFocusRow", "onFocusRowMoving")
     m.list.observeField("itemSelected", "onItemSelected")
 
     m.header = m.top.findNode("header")
@@ -236,7 +247,7 @@ sub startSearch()
     m.searchPanel.visible = true
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
-    showHint(m.hint, "Matches title, episode, channel and description      {left}/{back}  Results      {rew}  Delete      {fwd}  Space      *  Clear text")
+    showHint(m.hint, "Matches title, episode, channel and description      {left}  Results      {back}  Cancel search      {rew}  Delete      {fwd}  Space      *  Clear text")
 end sub
 
 sub onSearchTyped()
@@ -253,14 +264,34 @@ sub onSearchTimer()
     applyView()
 end sub
 
+' Left from the keyboard: look at the results. The keyboard stays on
+' screen (in place of the details) until the search ends.
 sub endSearchEntry()
     m.searchTimer.control = "stop"
     onSearchTimer()
     m.searchOpen = false
-    m.searchPanel.visible = false
-    m.details.visible = true
+    if m.searchText = "" then
+        cancelSearch()
+        return
+    end if
     setListHint()
     m.list.setFocus(true)
+    onItemFocused()
+end sub
+
+' Back (from the keyboard or the results): end the search.
+sub cancelSearch()
+    m.searchTimer.control = "stop"
+    m.searchOpen = false
+    m.searchKb.text = ""
+    m.searchPanel.visible = false
+    m.details.visible = true
+    m.list.setFocus(true)
+    if m.searchText <> "" then
+        clearSearch()
+    else
+        setListHint()
+    end if
     onItemFocused()
 end sub
 
@@ -333,10 +364,17 @@ end function
 ' Heading with "x of y" and the scroll bar. MarkupList does not report which
 ' rows are on screen, so the visible window is tracked from focus movement:
 ' with floatingFocus the list only scrolls once focus reaches an edge.
-sub updatePositionDisplay()
+sub onFocusRowMoving()
+    r = m.list.currFocusRow
+    if r = invalid or r < 0 then return
+    updatePositionDisplay(Int(r + 0.5))
+end sub
+
+sub updatePositionDisplay(at = -1 as integer)
     n = 0
     if m.list.content <> invalid then n = m.list.content.getChildCount()
     idx = m.list.itemFocused
+    if at >= 0 then idx = at
     if idx < 0 then idx = 0
     if idx > n - 1 then idx = n - 1
 
@@ -375,7 +413,7 @@ sub onItemFocused()
         return
     end if
     r = node.rec
-    m.details.visible = true
+    m.details.visible = not m.searchPanel.visible   ' the keyboard has the space while searching
     m.detTitle.text = r.title
     m.detSub.text = r.subtitle
     meta = []
@@ -391,6 +429,61 @@ sub onItemFocused()
     if node.resumePos > 0 then meta.Push("Stopped at " + formatDuration(node.resumePos))
     m.detMeta.text = meta.Join(Chr(10))
     m.detDesc.text = r.description
+    showRecordingImage(r)
+end sub
+
+' ---------- Recording picture ----------
+
+' Room is made for the picture as soon as a recording with one is focused
+' (so the text does not jump); it is fetched once focus rests on it.
+sub showRecordingImage(r as object)
+    src = r.image
+    if src = invalid or m.imgFailed.DoesExist(src) then src = ""
+    m.imgWant = src
+    if src = "" then
+        m.detImage.visible = false
+        m.detText.translation = [30, 30]
+        m.detTitle.maxLines = 3
+        m.detDesc.maxLines = 8
+        return
+    end if
+    m.detText.translation = [30, 250]
+    m.detTitle.maxLines = 2
+    m.detDesc.maxLines = 3
+    if src <> m.imgShown then
+        m.detImage.visible = false
+        m.imageTimer.control = "stop"
+        m.imageTimer.control = "start"
+    else
+        m.detImage.visible = true
+    end if
+end sub
+
+sub onImageTimer()
+    if m.imgWant = "" or m.imgTask <> invalid then return   ' one at a time
+    m.imgTask = CreateObject("roSGNode", "ApiTask")
+    m.imgTask.observeField("response", "onImageResponse")
+    m.imgTask.request = { action: "image", cfg: getConfig(), src: m.imgWant }
+    m.imgTask.control = "RUN"
+end sub
+
+sub onImageResponse()
+    res = m.imgTask.response
+    m.imgTask = invalid
+    if res = invalid then return
+    if res.ok then
+        if res.src = m.imgWant then
+            m.detImage.uri = res.path
+            m.detImage.visible = true
+            m.imgShown = res.src
+        end if
+    else
+        m.imgFailed[res.src] = true
+        node = currentNode()
+        if res.src = m.imgWant and node <> invalid then showRecordingImage(node.rec)
+    end if
+    ' focus moved on while this one loaded
+    if m.imgWant <> "" and m.imgWant <> m.imgShown and not m.imgFailed.DoesExist(m.imgWant) then onImageTimer()
 end sub
 
 ' OK on a recording opens the options menu (Play/Resume is its first item)
@@ -541,7 +634,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if m.searchOpen then
         ' keys the keyboard did not use (Left arrives from its left edge)
-        if key = "back" or key = "left" then
+        if key = "back" then
+            cancelSearch()
+        else if key = "left" then
             endSearchEntry()
         else if key = "options" then
             m.searchKb.text = ""
@@ -567,8 +662,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
     else if key = "up" or key = "down" then
         return listWrapKey(m.list, key)
     else if key = "back" then
-        if m.searchText <> "" then
-            clearSearch()
+        if m.searchText <> "" or m.searchPanel.visible then
+            cancelSearch()
         else
             m.top.exitRequest = true   ' back to the home menu
         end if

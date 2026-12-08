@@ -40,7 +40,9 @@
 
         <Group id="details" translation="[1170,140]">
             <Rectangle width="660" height="830" color="0x18242FFF" />
-            <LayoutGroup translation="[30,30]" layoutDirection="vert" itemSpacings="[18]">
+            <!-- the recording's picture from the guide, when it has one -->
+            <Poster id="detImage" translation="[30,30]" width="600" height="200" loadDisplayMode="scaleToFit" visible="false" />
+            <LayoutGroup id="detText" translation="[30,30]" layoutDirection="vert" itemSpacings="[18]">
                 <Label id="detTitle" width="600" wrap="true" maxLines="3" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
                 <Label id="detSub" width="600" wrap="true" maxLines="2" font="font:SmallBoldSystemFont" color="0xD8DEE4FF" />
                 <Label id="detMeta" width="600" wrap="true" maxLines="5" lineSpacing="6" font="font:SmallSystemFont" color="0xA8B3BFFF" />
@@ -61,6 +63,7 @@
             <Label translation="[30,72]" width="600" text="Results update as you type" font="font:SmallestSystemFont" color="0xA8B3BFFF" />
             <SearchKeyboard id="searchKb" translation="[63,120]" />
         </Group>
+        <Timer id="imageTimer" duration="0.3" repeat="false" />
         <Timer id="searchTimer" duration="0.3" repeat="false" />
 
         <Label id="hint" translation="[90,1005]" width="1740"

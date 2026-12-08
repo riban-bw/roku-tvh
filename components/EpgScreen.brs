@@ -238,7 +238,7 @@ sub focusChannels()
     end if
     m.focusTarget = m.channels
     m.channels.setFocus(true)
-    showHint(m.hint, "OK/{right}  Programmes      {play}  Watch live      {rew}{fwd}  Page      {replay}  Grid view      *  Menu      " + backHint())
+    showHint(m.hint, "OK  Channel menu      {right}  Programmes      {play}  Watch live      {rew}{fwd}  Page      {replay}  Grid view      *  Menu      " + backHint())
     updateHeader()
 end sub
 
@@ -305,8 +305,43 @@ sub onChannelFocused()
     m.loadTimer.control = "start"
 end sub
 
+' OK on a channel: what can be done with it. (Right moves to its
+' programmes.)
 sub onChannelSelected()
-    focusPrograms()
+    ch = liveChannel()
+    if ch = invalid then return
+    m.chanActions = ["live"]
+    labels = ["Watch live"]
+    if m.programs.content <> invalid and m.programs.content.getChildCount() > 0 then
+        labels.Push("Programmes")
+        m.chanActions.Push("programs")
+    end if
+    labels.Push("New timer on this channel...")
+    m.chanActions.Push("newtimer")
+    labels.Push("Search all channels...")
+    m.chanActions.Push("search")
+    labels.Push("Grid view")
+    m.chanActions.Push("grid")
+    title = ch.name
+    if ch.number <> invalid and ch.number > 0 then title = ch.number.ToStr() + "  " + ch.name
+    showDialog(title, [], labels, onChannelMenu)
+end sub
+
+sub onChannelMenu(idx as integer)
+    if idx < 0 then return
+    a = m.chanActions[idx]
+    if a = "live" then
+        watchLive()
+    else if a = "programs" then
+        focusPrograms()
+    else if a = "newtimer" then
+        ch = liveChannel()
+        openNewTimer(m.chanList, { channel: ch.uuid })
+    else if a = "search" then
+        startSearch()
+    else if a = "grid" then
+        setGridMode(true)
+    end if
 end sub
 
 ' ---------- Programmes ----------

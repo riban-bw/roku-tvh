@@ -13,7 +13,7 @@ VDR is a Roku SceneGraph channel for tvheadend. Use it to browse and watch finis
 
 ## Features
 
-- A list of finished recordings, newest first. Each row shows the title, subtitle, channel, date, length and a progress bar if you have watched part of it. A side panel shows the full details and description of the selected recording.
+- A list of finished recordings, newest first. Each row shows the title, subtitle, channel, date, length and a progress bar if you have watched part of it. A side panel shows the full details and description of the selected recording, with its picture when tvheadend has one (from the guide data; UK Freeview guide data has none). Pictures that need the server login are downloaded by the app, and the login is only sent to the tvheadend server.
 - Play, pause, stop, fast forward, rewind, step forward and step back, info, and delete.
 - Remembers where you stopped. Picking that recording again offers **Resume from H:MM:SS** or **Play from beginning**. When you watch to the end, the saved position is cleared.
 
@@ -43,11 +43,11 @@ The current date and time are shown at the top right of every screen except the 
 
 Searching works the same way on every screen. The keyboard sits beside the list, and the list filters as you type.
 - **Moving between them:** the arrow towards the list (Left at the keyboard's left edge, or Right in the TV guide) moves to the results. The opposite arrow on the list goes back to the keyboard.
-- **Back on the keyboard:** moves to the results and keeps them.
+- **Back on the keyboard:** in Recordings and Timers, cancels the search and shows the full list again. In the TV guide it moves to the results and keeps them.
 - **Back on the results:** ends the search.
 - **Keys on the keyboard:** ✱ clears the text, Up/Down wrap between the top and bottom rows, Rewind deletes a letter and Fast Forward types a space.
 
-In Recordings and Timers the keyboard takes the place of the details panel on the right. In the TV guide it takes the place of the channel list on the left.
+In Recordings and Timers the keyboard takes the place of the details panel on the right, and stays there while you look through the results; the details come back when the search ends. In the TV guide it takes the place of the channel list on the left.
 
 **Timers**
 
@@ -80,7 +80,7 @@ The guide has two views. **Instant Replay** switches between them, or use ✱ �
 - **Details:** the focused programme's title, time, length and description are shown below the grid.
 - **Actions:** OK opens the programme menu (record, cancel, watch live), Play watches the channel live, and Back returns to the home menu.
 
-*List view:* channels are on the left and the selected channel's programmes on the right. Programmes are marked Scheduled, Recording or Recorded. Right or OK moves to the programmes, and Left or Back returns to the channels. Rewind/Fast Fwd page through a list. OK on a programme shows its details with **Record**, or for one with a timer **Edit timer** and **Cancel timer** (**Cancel timer & stop recording** while it records). **Edit timer** opens the same timer editor as the Timers screen; closing it (Close or Back) returns to the guide. Back on the channel list returns to the home menu.
+*List view:* channels are on the left and the selected channel's programmes on the right. Programmes are marked Scheduled, Recording or Recorded. Right moves to the programmes, and Left or Back returns to the channels. OK on a channel opens its menu: *Watch live*, *Programmes*, *New timer on this channel...*, *Search all channels...* and *Grid view*. Rewind/Fast Fwd page through a list. OK on a programme shows its details with **Record**, or for one with a timer **Edit timer** and **Cancel timer** (**Cancel timer & stop recording** while it records). **Edit timer** opens the same timer editor as the Timers screen; closing it (Close or Back) returns to the guide. Back on the channel list returns to the home menu.
 
 **Search** (✱ → Search...) replaces the channel list with a keyboard. After a short pause in typing (2+ letters) it lists programmes on all channels whose title or description contains the text, with their channel. With fewer than 2 letters (or after clearing the text) the list shows the selected channel's programmes again. Play or *Watch live* tunes a result that is on now.
 
