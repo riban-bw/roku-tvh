@@ -13,7 +13,7 @@ VDR is a Roku SceneGraph channel for tvheadend. Use it to browse and watch finis
 
 ## Features
 
-- A list of finished recordings, newest first. Each row shows the title, subtitle, channel, date, length and a progress bar if you have watched part of it. A side panel shows the full details and description of the selected recording, with its picture when tvheadend has one (from the guide data; UK Freeview guide data has none). Pictures that need the server login are downloaded by the app, and the login is only sent to the tvheadend server.
+- A list of finished recordings, newest first. Each row shows the title, subtitle, channel, date, length and a progress bar if you have watched part of it. A side panel shows the full details and description of the selected recording. **Left/Right** scroll the details when they don't fit (a bar at the side shows where you are). At the top of the panel is a picture, with its space kept even when there isn't one so the text doesn't jump about: tvheadend's own when the guide data has one (UK Freeview data has none), otherwise one from TMDB (themoviedb.org) if Settings → *TMDB API key* is set. TMDB is searched by title: films use the year at the start of their description, and other programmes must match the title exactly so a news bulletin doesn't get some other show's picture. Answers are cached, so each title is looked up once. The tvheadend login is only ever sent to the tvheadend server. *This product uses the TMDB API but is not endorsed or certified by TMDB.*
 - Play, pause, stop, fast forward, rewind, step forward and step back, info, and delete.
 - Remembers where you stopped. Picking that recording again offers **Resume from H:MM:SS** or **Play from beginning**. When you watch to the end, the saved position is cleared.
 
@@ -32,12 +32,12 @@ The app opens on a row of four large tiles: **Live TV** (the TV guide), **Record
 | Up / Down | Move; wraps from the last recording to the first and back |
 | Rewind / Fast Fwd | Page up / page down. Every list in the app pages with these keys |
 | Right | While searching: back to the search keyboard |
-| ✱ (Options) | Same menu: Resume / Play from beginning / Media info / Mark as not played (when it has a resume point) / Delete / Search / Sort / Refresh. Up/Down choose (wrapping), Left/Right scroll the info, Back or ✱ close. Cancelling a sub-menu (delete, search, sort) returns to this menu |
+| ✱ (Options) | Same menu: Resume / Play from beginning / Mark as not played (when it has a resume point) / Sort / Media info / Refresh / Search / Delete. Up/Down choose (wrapping), Left/Right scroll the info, Back or ✱ close. Cancelling a sub-menu (delete, search, sort) returns to this menu |
 | Back | End the search if one is active, otherwise return to the home menu |
 
 The current date and time are shown at the top right of every screen except the player. The bottom of the details panel shows the number and total running time of all recordings (and of the matches while searching). Below that is the recording disk: the space used by recordings, the free space and the disk size, with a bar showing how full the disk is (red above 90%). These figures come from tvheadend's web interface feed (`/comet/poll`). If several disks or mount points are involved, they may not match the real storage.
 
-**Search** (✱ → Search...) opens a keyboard in place of the details panel, and the list filters as you type. It matches the title, episode, channel and description, ignoring case. See *Search keyboards* below. **Sort** from the ✱ menu. The options are newest first, oldest first, title A-Z or Z-A (ignoring a leading "The", "A" or "An" by default; the words are set in Settings → *Ignore when sorting by title*; episodes of the same title oldest first), channel (newest first within each channel), and longest or shortest first. The chosen sort order is remembered.
+**Search** (✱ → Search...) opens a keyboard in place of the details panel, and the list filters as you type. It matches the title, episode and description (not the channel), ignoring case. See *Search keyboards* below. **Sort** from the ✱ menu. The options are newest first, oldest first, title A-Z or Z-A (ignoring a leading "The", "A" or "An" by default; the words are set in Settings → *Ignore when sorting by title*; episodes of the same title oldest first), channel (newest first within each channel), and longest or shortest first. The chosen sort order is remembered.
 
 **Search keyboards**
 
@@ -65,7 +65,7 @@ Times are set with spin wheels: Up/Down change the selected wheel, Left/Right mo
 
 ![Time picker](docs/screenshots/time-picker.jpg)
 
-The timer editor also has **Start** and **End** for timers made this way (only *End* while it is recording). Timers made from the guide follow the guide's times, so tvheadend would undo a change to them; use *Start early* / *End late* instead. **Search** (✱ → Search...) filters by title, episode, channel and description.
+The timer editor also has **Start** and **End** for timers made this way (only *End* while it is recording). Timers made from the guide follow the guide's times, so tvheadend would undo a change to them; use *Start early* / *End late* instead. **Search** (✱ → Search...) filters by title, episode and description.
 
 **TV guide**
 
@@ -80,7 +80,7 @@ The guide has two views. **Instant Replay** switches between them, or use ✱ �
 - **Details:** the focused programme's title, time, length and description are shown below the grid.
 - **Actions:** OK opens the programme menu (record, cancel, watch live), Play watches the channel live, and Back returns to the home menu.
 
-*List view:* channels are on the left and the selected channel's programmes on the right. Programmes are marked Scheduled, Recording or Recorded. Right moves to the programmes, and Left or Back returns to the channels. OK on a channel opens its menu: *Watch live*, *Programmes*, *New timer on this channel...*, *Search all channels...* and *Grid view*. Rewind/Fast Fwd page through a list. OK on a programme shows its details with **Record**, or for one with a timer **Edit timer** and **Cancel timer** (**Cancel timer & stop recording** while it records). **Edit timer** opens the same timer editor as the Timers screen; closing it (Close or Back) returns to the guide. Back on the channel list returns to the home menu.
+*List view:* channels are on the left and the selected channel's programmes on the right. Each channel has a bar showing how far through its current programme it is, and a red dot before its name while it is recording (both update every minute). Programmes are marked Scheduled, Recording or Recorded. Right moves to the programmes, and Left or Back returns to the channels. OK (or ✱) opens the menu for what is selected. On a channel: *Watch live* and *Programmes*. On a programme: its details with *Watch live*, *Record* or *Edit timer* / *Cancel timer*. Both menus end with the guide's own items: *New timer...* (from the programme's times when on one), *Search...*, *End search* while searching, *Grid view* / *List view* and *Refresh*. Rewind/Fast Fwd page through a list. OK on a programme shows its details with **Record**, or for one with a timer **Edit timer** and **Cancel timer** (**Cancel timer & stop recording** while it records). **Edit timer** opens the same timer editor as the Timers screen; closing it (Close or Back) returns to the guide. Back on the channel list returns to the home menu.
 
 **Search** (✱ → Search...) replaces the channel list with a keyboard. After a short pause in typing (2+ letters) it lists programmes on all channels whose title or description contains the text, with their channel. With fewer than 2 letters (or after clearing the text) the list shows the selected channel's programmes again. Play or *Watch live* tunes a result that is on now.
 
@@ -89,7 +89,7 @@ The guide has two views. **Instant Replay** switches between them, or use ✱ �
 To watch a channel live from the TV guide, do any of these:
 - press **Play** on a channel or programme,
 - choose **Watch live** in the menu of a programme that is on now,
-- choose **Watch … live** in the guide's ✱ menu.
+- choose **Watch live** in a channel's menu.
 
 The info bar shows the current programme's start and end and how far it has got. Up/Down change channel, OK opens the control bar (channel, TV guide, channel list, stop, programme info, media info, picture size), and Back stops and returns to the guide.
 
@@ -205,7 +205,11 @@ Notes:
 
 ## Notes
 
-- Resume positions are stored on the Roku itself, in its registry. They are not synced to tvheadend.
+- **Resume points** (Settings → *Resume points*):
+  - **Shared** (the default): where you stopped is saved on the tvheadend server, in the recording's play position (the same one Kodi uses), so every Roku resumes from the same point. The tvheadend login needs permission to edit recordings. It is one position per recording, shared by all users.
+  - **This Roku only**: saved in the Roku's registry.
+  - A point saved on this Roku before switching to Shared is still offered until the recording is played again.
+- **Programme details** are split into lines: the episode ("8/15." becomes *Episode 8 of 15*) or film year ("(2022)" at the start or "[2002]" at the end), the description, a content warning, and flags such as *Subtitles*, *Audio description* or *Also in HD*. A title the guide cut short ("…Look..." / "...East.") is joined up again. On films the guide puts the description in the episode field; it is shown as the description.
 - Fast forward and rewind move a position marker while the video is paused, then jump to it. The Roku player cannot play faster than real time.
 
 ## Layout

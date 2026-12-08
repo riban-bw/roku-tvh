@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TV guide channel row. Content node fields: title; recording (boolean):
+     red dot before the name; progress (float 0-1, or -1 for none): how far
+     the programme on now has got, as a bar under the name. -->
+<component name="ChannelItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="onContentChange" />
+        <field id="focusPercent" type="float" onChange="onFocusChange" />
+        <field id="listHasFocus" type="boolean" value="true" onChange="onFocusChange" />
+        <field id="width" type="float" />
+        <field id="height" type="float" />
+    </interface>
+    <script type="text/brightscript"><![CDATA[
+        sub init()
+            m.bg = m.top.findNode("bg")
+            m.dot = m.top.findNode("dot")
+            m.name = m.top.findNode("name")
+            m.track = m.top.findNode("track")
+            m.fill = m.top.findNode("fill")
+            m.content = invalid
+        end sub
+
+        sub onContentChange()
+            if m.content <> invalid then
+                m.content.unobserveField("progress")
+                m.content.unobserveField("recording")
+            end if
+            m.content = m.top.itemContent
+            if m.content = invalid then return
+            ' the guide updates these each minute
+            m.content.observeField("progress", "showState")
+            m.content.observeField("recording", "showState")
+            showState()
+        end sub
+
+        sub showState()
+            c = m.content
+            if c = invalid then return
+            m.name.text = c.title
+            rec = c.recording = true
+            m.dot.visible = rec
+            if rec then m.name.translation = [44, 10] else m.name.translation = [14, 10]
+            p = c.progress
+            if p = invalid or p < 0 then
+                m.track.visible = false
+                m.fill.visible = false
+            else
+                if p > 1 then p = 1
+                m.track.visible = true
+                m.fill.visible = true
+                m.fill.width = Int(392 * p)
+            end if
+        end sub
+
+        sub onFocusChange()
+            f = m.top.focusPercent
+            if m.top.listHasFocus and f > 0.5 then
+                m.bg.color = "0xD8DEE4FF"
+                m.bg.opacity = 1
+                m.name.color = "0x101820FF"
+                m.name.font = "font:MediumBoldSystemFont"
+                m.track.color = "0xA8B3BFFF"
+                m.fill.color = "0x1F6FC0FF"
+            else
+                m.bg.color = "0x2A3642FF"
+                m.bg.opacity = f
+                m.name.color = "0xD8DEE4FF"
+                m.name.font = "font:MediumSystemFont"
+                m.track.color = "0x2A3642FF"
+                m.fill.color = "0x2E9BFFFF"
+            end if
+        end sub
+    ]]></script>
+    <children>
+        <Rectangle id="bg" width="420" height="64" color="0x2A3642FF" opacity="0" />
+        <Poster id="dot" translation="[14,22]" width="20" height="20" uri="pkg:/images/rec_dot.png" visible="false" />
+        <Label id="name" translation="[14,10]" width="390" height="40" vertAlign="center" font="font:MediumSystemFont" color="0xD8DEE4FF" />
+        <Rectangle id="track" translation="[14,54]" width="392" height="5" color="0x2A3642FF" visible="false" />
+        <Rectangle id="fill" translation="[14,54]" width="0" height="5" color="0x2E9BFFFF" visible="false" />
+    </children>
+</component>

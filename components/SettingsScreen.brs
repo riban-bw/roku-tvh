@@ -10,6 +10,8 @@ sub init()
         { id: "skipFwd", label: "Step (seconds)", hint: "Used by Right (forward) and Left (back) during playback.", secret: false }
         { id: "liveProfile", label: "Live TV stream profile", hint: "Name of a tvheadend stream profile, e.g. one that transcodes to H.264 + AAC. Leave empty for the server default.", secret: false }
         { id: "sortIgnore", label: "Ignore when sorting by title", hint: "Leading words skipped by the Title A-Z / Z-A sort, separated by commas, e.g. The, A, An. Leave empty to sort on the full title.", secret: false }
+        { id: "resumeShared", label: "Resume points", hint: "", secret: false }
+        { id: "tmdbKey", label: "TMDB API key (recording pictures)", hint: "A free API key (v3) from themoviedb.org: Settings > API in your account there. Pictures are looked up by title for recordings that tvheadend has none for. Leave empty to turn this off. This product uses the TMDB API but is not endorsed or certified by TMDB.", secret: false }
         { id: "mpeg2Proxy", label: "MPEG-2 converter", hint: "The proxy service that converts MPEG-2 to H.264. auto = the tvheadend server on port 9983; off = never use it; or an address such as 192.168.1.245:9983.", secret: false }
     ]
     m.kbd = invalid
@@ -34,6 +36,11 @@ sub buildList()
             if v = "" and f.id = "liveProfile" then v = "(server default)"
             if v = "" and f.id = "sortIgnore" then v = "(nothing)"
             if v = "" and f.id = "mpeg2Proxy" then v = "off"
+            if f.id = "resumeShared" then
+                if v = "off" then v = "this Roku only" else v = "shared (tvheadend server)"
+            end if
+            if f.id = "tmdbKey" and v <> "" then v = Left(v, 6) + "..."
+            if v = "" and f.id = "tmdbKey" then v = "(off)"
             if v = "" then v = "(not set)"
             c.title = f.label + ":   " + v
         end if
@@ -48,6 +55,12 @@ sub onItemSelected()
     m.editing = f
     if f.id = "liveProfile" then
         chooseProfile()
+        return
+    end if
+    if f.id = "resumeShared" then
+        sel = 0
+        if m.cfg.resumeShared = "off" then sel = 1
+        showDialog("Resume points", ["Shared: where you stopped is saved on the tvheadend server, so every Roku (and Kodi) resumes from the same point.", "", "This Roku only: saved on this Roku."], ["Shared (tvheadend server)", "This Roku only"], onResumeChoice, sel)
         return
     end if
     openKeyboard(f)
@@ -99,6 +112,15 @@ sub closeKeyboard()
         m.kbd = invalid
     end if
     m.list.setFocus(true)
+end sub
+
+sub onResumeChoice(idx as integer)
+    if idx < 0 then return
+    v = "on"
+    if idx = 1 then v = "off"
+    m.cfg.resumeShared = v
+    setConfigValue("resumeShared", v)
+    buildList()
 end sub
 
 ' ---------- Live TV stream profile: pick from the server's list ----------

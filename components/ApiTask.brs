@@ -41,6 +41,10 @@ sub runTask()
         res = diskSpace(cfg)
     else if action = "timerCreate" then
         res = createTimer(cfg, req.conf)
+    else if action = "setplaypos" then
+        res = saveTimer(cfg, { uuid: req.uuid, playposition: req.pos })
+    else if action = "nowinfo" then
+        res = nowInfo(cfg)
     else if action = "image" then
         res = fetchImage(cfg, req.src)
     else if action = "record" then
@@ -159,6 +163,32 @@ function listProfiles(cfg as object) as object
 end function
 
 ' ---------- Timers (upcoming / in-progress recordings) ----------
+
+'' For the guide's channel list: each channel's programme on now
+' ({ uuid: { start, finish } }) and the channels recording now ({ uuid: true }).
+function nowInfo(cfg as object) as object
+    res = httpRequest(cfg, "GET", "/api/epg/events/grid?mode=now&limit=2000", "")
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    json = ParseJson(res.body)
+    nowMap = {}
+    if json <> invalid and type(json.entries) = "roArray" then
+        for each e in json.entries
+            u = toStr(e.channelUuid)
+            if u <> "" then nowMap[u] = { start: toInt(e.start), finish: toInt(e.Lookup("stop")) }
+        end for
+    end if
+    recording = {}
+    res = httpRequest(cfg, "GET", "/api/dvr/entry/grid_upcoming?limit=10000", "")
+    if res.code = 200 then
+        json = ParseJson(res.body)
+        if json <> invalid and type(json.entries) = "roArray" then
+            for each e in json.entries
+                if toStr(e.sched_status) = "recording" and toStr(e.channel) <> "" then recording[toStr(e.channel)] = true
+            end for
+        end if
+    end if
+    return { ok: true, now: nowMap, recording: recording }
+end function
 
 function listTimers(cfg as object) as object
     res = httpRequest(cfg, "GET", "/api/dvr/entry/grid_upcoming?limit=10000", "")
@@ -299,15 +329,26 @@ function listEpg(cfg as object, channel as string, search as string, limit = 500
     return { ok: true, channel: channel, search: search, events: events }
 end function
 
+'' A "subtitle" that is really a description (a sentence, not an episode name).
+function isLongText(s as string) as boolean
+    return Len(s) > 60 or (Len(s) > 25 and Right(s, 1) = "." and Instr(1, s, " ") > 0)
+end function
+
 sub addEpgEvent(events as object, e as object)
     desc = toStr(e.description)
     if desc = "" then desc = toStr(e.summary)
     title = toStr(e.title)
     if title = "" then title = "(no title)"
+    sub1 = toStr(e.subtitle)
+    if sub1 = desc then sub1 = ""
+    if desc = "" and isLongText(sub1) then
+        desc = sub1
+        sub1 = ""
+    end if
     events.Push({
         eventId: toInt(e.eventId)
         title: title
-        subtitle: toStr(e.subtitle)
+        subtitle: sub1
         description: desc
         channel: toStr(e.channelName)
         chUuid: toStr(e.channelUuid)
@@ -467,6 +508,10 @@ function mapEntry(e as object) as object
     desc = toStr(e.disp_description)
     if desc = "" then desc = toStr(e.disp_summary)
     if subtitle = desc then subtitle = ""
+    if desc = "" and isLongText(subtitle) then   ' films: the guide puts the description here
+        desc = subtitle
+        subtitle = ""
+    end if
 
     fn = LCase(toStr(e.filename))
     fmt = "ts"
@@ -488,6 +533,7 @@ function mapEntry(e as object) as object
         streamFormat: fmt
         media: mediaDetails(e, start, stopTime, dur)
         image: recordingImage(e)
+        playPos: toInt(e.playposition)   ' the server's shared resume point (seconds)
     }
 end function
 
@@ -505,6 +551,13 @@ end function
 ' own images may need the login, which a Poster cannot send; the login is
 ' only ever sent to the tvheadend server, not to other sites.
 function fetchImage(cfg as object, src as string) as object
+    if Left(src, 5) = "tmdb:" then
+        url = tmdbImageUrl(cfg, src)
+        if url = "" then return { ok: false, src: src, error: "No TMDB match" }
+        res = fetchImage(cfg, url)
+        res.src = src
+        return res
+    end if
     base = tvhBaseUrl(cfg)
     if LCase(Left(src, 7)) = "http://" or LCase(Left(src, 8)) = "https://" then
         url = src
@@ -528,6 +581,96 @@ function fetchImage(cfg as object, src as string) as object
     if code = 200 then return { ok: true, src: src, path: path }
     fs.Delete(path)
     return { ok: false, src: src, error: "HTTP " + code.ToStr() }
+end function
+
+'' ---------- TMDB (themoviedb.org) pictures ----------
+' src: "tmdb:<year or empty>|<title>" (see tmdbSource in RecordingsScreen).
+' Returns the picture's URL, or "" for none. Answers, including "none", are
+' kept in cachefs:/tmdb.json so each title is only looked up once.
+
+function tmdbImageUrl(cfg as object, src as string) as string
+    key = cfg.tmdbKey.Trim()
+    if key = "" then return ""
+    rest = Mid(src, 6)
+    bar = Instr(1, rest, "|")
+    year = Left(rest, bar - 1)
+    title = Mid(rest, bar + 1)
+    cachePath = "cachefs:/tmdb.json"
+    cache = invalid
+    txt = ReadAsciiFile(cachePath)
+    if txt <> "" then cache = ParseJson(txt)
+    if type(cache) <> "roAssociativeArray" then cache = {}
+    ck = LCase(src)
+    if cache.DoesExist(ck) then return cache[ck]
+
+    url = ""
+    if year <> "" then
+        r = tmdbSearch(key, "movie", title, year)
+        if r = invalid then return ""   ' network error: don't remember
+        url = tmdbPick(r, title, false)
+    else
+        for each kind in ["tv", "movie"]
+            r = tmdbSearch(key, kind, title, "")
+            if r = invalid then return ""
+            url = tmdbPick(r, title, true)
+            if url <> "" then exit for
+        end for
+    end if
+    cache[ck] = url
+    WriteAsciiFile(cachePath, FormatJson(cache))
+    return url
+end function
+
+' The search results' "results" array, or invalid on a network error.
+function tmdbSearch(key as string, kind as string, title as string, year as string) as dynamic
+    url = "https://api.themoviedb.org/3/search/" + kind + "?language=en-GB&include_adult=false&query=" + urlEscape(title)
+    if year <> "" then url = url + "&year=" + year
+    xfer = CreateObject("roUrlTransfer")
+    port = CreateObject("roMessagePort")
+    xfer.SetMessagePort(port)
+    xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
+    xfer.InitClientCertificates()
+    if Len(key) > 40 then
+        xfer.AddHeader("Authorization", "Bearer " + key)   ' an API read access token
+    else
+        url = url + "&api_key=" + key
+    end if
+    xfer.SetUrl(url)
+    if not xfer.AsyncGetToString() then return invalid
+    msg = wait(15000, port)
+    if type(msg) <> "roUrlEvent" then
+        xfer.AsyncCancel()
+        return invalid
+    end if
+    if msg.GetResponseCode() <> 200 then return invalid
+    json = ParseJson(msg.GetString())
+    if json = invalid or type(json.results) <> "roArray" then return invalid
+    return json.results
+end function
+
+' Without a year the name must match exactly, so a news programme doesn't
+' get some other show's picture. Prefers the wide backdrop.
+function tmdbPick(results as object, title as string, exact as boolean) as string
+    want = tmdbNorm(title)
+    for each r in results
+        name = toStr(r.title)
+        if name = "" then name = toStr(r.name)
+        if not exact or tmdbNorm(name) = want or tmdbNorm(toStr(r.original_title)) = want or tmdbNorm(toStr(r.original_name)) = want then
+            if toStr(r.backdrop_path) <> "" then return "https://image.tmdb.org/t/p/w780" + r.backdrop_path
+            if toStr(r.poster_path) <> "" then return "https://image.tmdb.org/t/p/w342" + r.poster_path
+        end if
+        if not exact then return ""   ' only the best match
+    end for
+    return ""
+end function
+
+function tmdbNorm(s as string) as string
+    out = ""
+    for each ch in LCase(s).Split("")
+        if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") then out = out + ch
+        if ch = "&" then out = out + "and"
+    end for
+    return out
 end function
 
 function fetchToFile(cfg as object, url as string, path as string, withLogin as boolean, useBasic as boolean) as integer

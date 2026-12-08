@@ -165,11 +165,11 @@ sub onItemFocused()
     end if
     if t.comment <> "" then meta.Push(t.comment)
     m.detMeta.text = meta.Join(Chr(10))
-    m.detDesc.text = t.description
+    m.detDesc.text = descLines(t.title, t.description).Join(Chr(10))
 end sub
 
 function timerMatches(t as object, q as string) as boolean
-    for each f in ["title", "subtitle", "channel", "description"]
+    for each f in ["title", "subtitle", "description"]   ' not the channel
         v = t[f]
         if isStr(v) and Instr(1, LCase(v), q) > 0 then return true
     end for
@@ -184,7 +184,7 @@ sub startSearch()
     m.searchPanel.visible = true
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
-    showHint(m.hint, "Matches title, episode, channel and description      {left}  Results      {back}  Cancel search      {rew}  Delete      {fwd}  Space      *  Clear text")
+    showHint(m.hint, "Matches title, episode and description      {left}  Results      {back}  Cancel search      {rew}  Delete      {fwd}  Space      *  Clear text")
 end sub
 
 sub showDetailsPanel()

@@ -28,9 +28,8 @@
         <BusySpinner id="busy" visible="false" spinInterval="1" />
 
         <Rectangle id="chanBg" translation="[90,140]" width="440" height="830" color="0x18242FFF" />
-        <LabelList id="channels" translation="[100,150]" itemSize="[420,64]" itemSpacing="[0,6]" numRows="11"
-            color="0xD8DEE4FF" focusedColor="0x101820FF" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont"
-            vertFocusAnimationStyle="floatingFocus" />
+        <MarkupList id="channels" translation="[100,150]" itemComponentName="ChannelItem" itemSize="[420,64]" itemSpacing="[0,6]" numRows="11"
+            drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
 
         <MarkupList id="programs"
             translation="[560,140]"
@@ -67,5 +66,7 @@
 
         <Label id="hint" translation="[90,1005]" width="1740" font="font:SmallestSystemFont" color="0x7F8C99FF" />
         <Timer id="loadTimer" duration="0.4" repeat="false" />
+        <!-- channel list: programme progress and recording dots, each minute -->
+        <Timer id="nowTimer" duration="60" repeat="true" />
     </children>
 </component>

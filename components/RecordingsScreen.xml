@@ -40,14 +40,22 @@
 
         <Group id="details" translation="[1170,140]">
             <Rectangle width="660" height="830" color="0x18242FFF" />
-            <!-- the recording's picture from the guide, when it has one -->
+            <!-- the recording's picture; the space is kept when there is none,
+                 so the text below doesn't jump about -->
+            <Rectangle id="detPlace" translation="[30,30]" width="600" height="200" color="0x1F2C38FF" />
+            <Poster id="detPlaceIcon" translation="[290,90]" width="80" height="80" uri="pkg:/images/home_recordings.png" opacity="0.12" />
             <Poster id="detImage" translation="[30,30]" width="600" height="200" loadDisplayMode="scaleToFit" visible="false" />
-            <LayoutGroup id="detText" translation="[30,30]" layoutDirection="vert" itemSpacings="[18]">
-                <Label id="detTitle" width="600" wrap="true" maxLines="3" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
-                <Label id="detSub" width="600" wrap="true" maxLines="2" font="font:SmallBoldSystemFont" color="0xD8DEE4FF" />
-                <Label id="detMeta" width="600" wrap="true" maxLines="5" lineSpacing="6" font="font:SmallSystemFont" color="0xA8B3BFFF" />
-                <Label id="detDesc" width="600" wrap="true" maxLines="8" font="font:SmallSystemFont" color="0xD8DEE4FF" />
-            </LayoutGroup>
+            <!-- the text, scrolled with Left/Right when it doesn't fit -->
+            <Group id="detClip" translation="[30,250]" clippingRect="[0,0,600,410]">
+                <LayoutGroup id="detText" layoutDirection="vert" itemSpacings="[18]">
+                    <Label id="detTitle" width="600" wrap="true" maxLines="2" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+                    <Label id="detSub" width="600" wrap="true" maxLines="2" font="font:SmallBoldSystemFont" color="0xD8DEE4FF" />
+                    <Label id="detMeta" width="600" wrap="true" maxLines="5" lineSpacing="6" font="font:SmallSystemFont" color="0xA8B3BFFF" />
+                    <Label id="detDesc" width="600" wrap="true" font="font:SmallSystemFont" color="0xD8DEE4FF" />
+                </LayoutGroup>
+            </Group>
+            <Rectangle id="detTrack" translation="[642,250]" width="4" height="410" color="0x2A3642FF" visible="false" />
+            <Rectangle id="detThumb" translation="[642,250]" width="4" height="100" color="0x2E9BFFFF" visible="false" />
             <!-- totals and recording storage, at the bottom of the panel -->
             <Rectangle translation="[30,680]" width="600" height="2" color="0x2A3642FF" />
             <Label id="totals" translation="[30,696]" width="600" font="font:SmallestSystemFont" color="0xA8B3BFFF" />

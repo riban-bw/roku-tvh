@@ -15,6 +15,11 @@ sub init()
     m.programs.observeField("itemSelected", "onProgramSelected")
     m.programs.observeField("itemFocused", "updateHeader")
     m.loadTimer.observeField("fire", "onLoadTimer")
+    m.nowTask = invalid
+    m.nowInfo = invalid
+    m.nowTimer = m.top.findNode("nowTimer")
+    m.nowTimer.observeField("fire", "onNowTimer")
+    m.nowTimer.control = "start"
 
     m.chanList = []
     m.cache = {}
@@ -180,6 +185,7 @@ end function
 function activate(params as dynamic) as dynamic
     m.cache = {}   ' timers may have changed elsewhere
     m.gridCache = {}
+    loadNowInfo()
     loadTimerStates()
     if m.gridPref = "grid" then
         if m.chanList.Count() = 0 then loadChannels()
@@ -238,7 +244,7 @@ sub focusChannels()
     end if
     m.focusTarget = m.channels
     m.channels.setFocus(true)
-    showHint(m.hint, "OK  Channel menu      {right}  Programmes      {play}  Watch live      {rew}{fwd}  Page      {replay}  Grid view      *  Menu      " + backHint())
+    showHint(m.hint, "OK  Menu      {right}  Programmes      {play}  Watch live      {rew}{fwd}  Page      {replay}  Grid view      " + backHint())
     updateHeader()
 end sub
 
@@ -246,8 +252,8 @@ sub focusPrograms()
     if m.programs.content = invalid or m.programs.content.getChildCount() = 0 then return
     m.focusTarget = m.programs
     m.programs.setFocus(true)
-    showHint(m.hint, "OK  Info / record      {play}  Watch live      {left}/{back}  Channels      {rew}{fwd}  Page      *  Menu")
-    if m.searchText <> "" then showHint(m.hint, "OK  Info / record      {play}  Watch live      {left}  Edit search      {back}  End search      *  Menu")
+    showHint(m.hint, "OK  Menu      {play}  Watch live      {left}/{back}  Channels      {rew}{fwd}  Page")
+    if m.searchText <> "" then showHint(m.hint, "OK  Menu      {play}  Watch live      {left}  Edit search      {back}  End search")
     updateHeader()
 end sub
 
@@ -282,13 +288,60 @@ sub onChannelsResponse()
     for each ch in m.chanList
         c = root.createChild("ContentNode")
         if ch.number > 0 then c.title = ch.number.ToStr() + "  " + ch.name else c.title = ch.name
+        c.addFields({ progress: -1.0, recording: false })
     end for
     m.channels.content = root
+    loadNowInfo()
     if m.chanList.Count() = 0 then
         m.message.text = "No channels found."
         return
     end if
     loadPrograms()
+end sub
+
+' ---------- Channel list: now and recording ----------
+
+sub loadNowInfo()
+    if m.nowTask <> invalid or m.chanList.Count() = 0 then return
+    m.nowTask = CreateObject("roSGNode", "ApiTask")
+    m.nowTask.observeField("response", "onNowInfo")
+    m.nowTask.request = { action: "nowinfo", cfg: getConfig() }
+    m.nowTask.control = "RUN"
+end sub
+
+sub onNowInfo()
+    res = m.nowTask.response
+    m.nowTask = invalid
+    if res = invalid or not res.ok then return
+    m.nowInfo = res
+    showNowInfo()
+end sub
+
+' Progress bars move on between fetches (and a programme that ended
+' loses its bar until the next fetch).
+sub showNowInfo()
+    if m.nowInfo = invalid or m.channels.content = invalid then return
+    now = nowSeconds()
+    root = m.channels.content
+    n = root.getChildCount()
+    if n > m.chanList.Count() then n = m.chanList.Count()
+    for i = 0 to n - 1
+        u = m.chanList[i].uuid
+        c = root.getChild(i)
+        p = -1.0
+        ev = m.nowInfo.now[u]
+        if ev <> invalid and ev.finish > ev.start and ev.start <= now and ev.finish > now then
+            p = (now - ev.start) / (ev.finish - ev.start)
+        end if
+        if c.progress <> p then c.progress = p
+        rec = m.nowInfo.recording.DoesExist(u)
+        if c.recording <> rec then c.recording = rec
+    end for
+end sub
+
+sub onNowTimer()
+    if not m.top.visible then return
+    loadNowInfo()
 end sub
 
 function currentChannel() as dynamic
@@ -312,16 +365,11 @@ sub onChannelSelected()
     if ch = invalid then return
     m.chanActions = ["live"]
     labels = ["Watch live"]
-    if m.programs.content <> invalid and m.programs.content.getChildCount() > 0 then
+    if not m.gridMode and m.programs.content <> invalid and m.programs.content.getChildCount() > 0 then
         labels.Push("Programmes")
         m.chanActions.Push("programs")
     end if
-    labels.Push("New timer on this channel...")
-    m.chanActions.Push("newtimer")
-    labels.Push("Search all channels...")
-    m.chanActions.Push("search")
-    labels.Push("Grid view")
-    m.chanActions.Push("grid")
+    addGuideActions(labels, m.chanActions, invalid)
     title = ch.name
     if ch.number <> invalid and ch.number > 0 then title = ch.number.ToStr() + "  " + ch.name
     showDialog(title, [], labels, onChannelMenu)
@@ -334,13 +382,8 @@ sub onChannelMenu(idx as integer)
         watchLive()
     else if a = "programs" then
         focusPrograms()
-    else if a = "newtimer" then
-        ch = liveChannel()
-        openNewTimer(m.chanList, { channel: ch.uuid })
-    else if a = "search" then
-        startSearch()
-    else if a = "grid" then
-        setGridMode(true)
+    else
+        runGuideAction(a)
     end if
 end sub
 
@@ -483,7 +526,7 @@ sub closeSearchEntry()
         m.searchKb.setFocus(false)
         m.programs.setFocus(true)   ' empty: Back/Left from here ends the search
         m.focusTarget = m.programs
-        showHint(m.hint, "{back}  End search      *  Menu")
+        showHint(m.hint, "{back}  End search")
     end if
 end sub
 
@@ -550,11 +593,16 @@ sub showPrograms(chUuid as string, events as object)
     root = CreateObject("roSGNode", "ContentNode")
     for each ev in events
         c = root.createChild("ContentNode")
-        c.title = ev.title
+        p = splitDescription(ev.title, ev.description)
+        c.title = p.title
         when = formatDate(ev.start)
         if ev.finish > 0 then when = when + " - " + formatTime(ev.finish)
         if m.searchText <> "" and ev.channel <> "" then when = ev.channel + "  -  " + when
-        if ev.subtitle <> "" then when = when + "  -  " + ev.subtitle
+        if ev.subtitle <> "" then
+            when = when + "  -  " + ev.subtitle
+        else if p.text <> "" then
+            when = when + "  -  " + p.text   ' without the episode and flags
+        end if
         badge = ""
         color = "0x2E9BFFFF"
         st = ev.dvrState
@@ -644,7 +692,7 @@ sub onProgramSelected()
     end if
     if ev.description <> "" then
         lines.Push("")
-        lines.Push(ev.description)
+        lines.Append(descLines(ev.title, ev.description))
     end if
 
     m.progActions = []
@@ -668,9 +716,63 @@ sub onProgramSelected()
         labels.Push("Record")
         m.progActions.Push("record")
     end if
-    labels.Push("Close")
-    m.progActions.Push("close")
-    showDialog(ev.title, lines, labels, onProgramMenu)
+    addGuideActions(labels, m.progActions, ev)
+    showDialog(fullTitle(ev.title, ev.description), lines, labels, onProgramMenu)
+end sub
+
+' The guide-wide actions, at the end of the channel and programme menus.
+' ev: the programme the menu is for (a new timer starts from it), or invalid.
+sub addGuideActions(labels as object, actions as object, ev as dynamic)
+    m.menuEvent = ev
+    labels.Push("New timer...")
+    actions.Push("newtimer")
+    labels.Push("Search...")
+    actions.Push("search")
+    if m.searchText <> "" then
+        labels.Push("End search")
+        actions.Push("endsearch")
+    end if
+    if m.gridMode then labels.Push("List view") else labels.Push("Grid view")
+    actions.Push("toggleview")
+    labels.Push("Refresh")
+    actions.Push("refresh")
+end sub
+
+' Returns true if a was one of addGuideActions' actions (and ran it).
+function runGuideAction(a as string) as boolean
+    if a = "newtimer" then
+        d = {}
+        ch = liveChannel()
+        if ch <> invalid then d.channel = ch.uuid
+        ev = m.menuEvent
+        if ev <> invalid then
+            d.start = ev.start
+            d.finish = ev.finish
+            d.title = ev.title
+        end if
+        openNewTimer(m.chanList, d)
+    else if a = "search" then
+        startSearch()
+    else if a = "endsearch" then
+        endSearch()
+    else if a = "toggleview" then
+        setGridMode(not m.gridMode)
+    else if a = "refresh" then
+        m.cache = {}
+        if m.chanList.Count() = 0 then loadChannels() else loadPrograms(true)
+    else
+        return false
+    end if
+    return true
+end function
+
+' OK and * open the menu for what is focused.
+sub showFocusedMenu()
+    if (programsFocused() or m.gridMode) and currentProgram() <> invalid then
+        onProgramSelected()
+    else
+        onChannelSelected()
+    end if
 end sub
 
 sub onProgramMenu(idx as integer)
@@ -687,6 +789,8 @@ sub onProgramMenu(idx as integer)
         showDialog("Cancel timer & stop recording?", [ev.title, "", "The part recorded so far is kept with your recordings."], ["Cancel timer & stop recording", "Keep recording"], onStopConfirm, 1)
     else if a = "edittimer" then
         fetchTimer(ev.dvrUuid)
+    else
+        runGuideAction(a)
     end if
 end sub
 
@@ -723,6 +827,7 @@ end sub
 sub timerEditFinished(changed as boolean)
     if not changed then return
     loadTimerStates()
+    loadNowInfo()
     if m.gridMode then
         gridReload(false)   ' refresh the red dots on this channel
     else
@@ -762,6 +867,7 @@ sub onActionResponse()
         return
     end if
     loadTimerStates()
+    loadNowInfo()   ' recording dots in the channel list
     if m.gridMode then
         gridReload(false)   ' refresh the red dots on this channel
     else
@@ -824,70 +930,6 @@ end sub
 
 ' ---------- Screen menu ----------
 
-sub showScreenMenu()
-    m.screenActions = []
-    labels = []
-    if (programsFocused() or m.gridMode) and currentProgram() <> invalid then
-        labels.Push("Programme info / record")
-        m.screenActions.Push("program")
-    end if
-    ch = liveChannel()
-    if ch <> invalid then
-        labels.Push("Watch " + ch.name + " live")
-        m.screenActions.Push("live")
-    end if
-    labels.Push("Search...")
-    m.screenActions.Push("search")
-    if m.searchText <> "" then
-        labels.Push("End search")
-        m.screenActions.Push("endsearch")
-    end if
-    if m.chanList.Count() > 0 then
-        labels.Push("New timer...")
-        m.screenActions.Push("newtimer")
-    end if
-    if m.gridMode then
-        labels.Push("List view")
-    else
-        labels.Push("Grid view")
-    end if
-    m.screenActions.Push("toggleview")
-    labels.Push("Refresh")
-    m.screenActions.Push("refresh")
-    showDialog("TV guide", [], labels, onScreenMenu)
-end sub
-
-sub onScreenMenu(idx as integer)
-    if idx < 0 then return
-    a = m.screenActions[idx]
-    if a = "program" then
-        onProgramSelected()
-    else if a = "live" then
-        watchLive()
-    else if a = "search" then
-        startSearch()
-    else if a = "endsearch" then
-        endSearch()
-    else if a = "newtimer" then
-        ' start from the focused programme (times and title can be changed)
-        d = {}
-        ch = liveChannel()
-        if ch <> invalid then d.channel = ch.uuid
-        ev = currentProgram()
-        if ev <> invalid and (programsFocused() or m.gridMode) then
-            d.start = ev.start
-            d.finish = ev.finish
-            d.title = ev.title
-        end if
-        openNewTimer(m.chanList, d)
-    else if a = "toggleview" then
-        setGridMode(not m.gridMode)
-    else if a = "refresh" then
-        m.cache = {}
-        if m.chanList.Count() = 0 then loadChannels() else loadPrograms(true)
-    end if
-end sub
-
 ' ---------- Keys ----------
 
 function onKeyEvent(key as string, press as boolean) as boolean
@@ -919,7 +961,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         end if
         return true
     else if key = "options" then
-        showScreenMenu()
+        showFocusedMenu()
         return true
     else if key = "play" then
         watchLive()

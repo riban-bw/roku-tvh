@@ -15,7 +15,13 @@ sub init()
     m.searchTimer.observeField("fire", "onSearchTimer")
     m.searchOpen = false
     m.hint = m.top.findNode("hint")
-    m.normalHint = "OK  Info and options      {play}  Resume / play      {rew}{fwd}  Page      *  Options      {back}  Home"
+    m.normalHint = "OK  Info and options      {play}  Resume / play      {rew}{fwd}  Page      {left}{right}  Scroll info      *  Options      {back}  Home"
+    m.detClip = m.top.findNode("detClip")
+    m.detPlace = m.top.findNode("detPlace")
+    m.detPlaceIcon = m.top.findNode("detPlaceIcon")
+    m.detTrack = m.top.findNode("detTrack")
+    m.detThumb = m.top.findNode("detThumb")
+    m.detScroll = 0
     showHint(m.hint, m.normalHint)
     m.message = m.top.findNode("message")
     m.details = m.top.findNode("details")
@@ -32,6 +38,8 @@ sub init()
     m.imgWant = ""      ' image wanted for the focused recording
     m.imgShown = ""
     m.imgFailed = {}
+    m.tmdbOn = false
+    m.tmdbKey = ""
     m.imgTask = invalid
     ' while a held key scrolls the list, itemFocused only changes when it
     ' stops; currFocusRow follows the scroll, so the scroll bar can too
@@ -56,6 +64,10 @@ end sub
 ' ---------- Public ----------
 
 function activate(params as dynamic) as dynamic
+    k = getConfig().tmdbKey.Trim()
+    if k <> m.tmdbKey then m.imgFailed = {}   ' a new key may find more
+    m.tmdbKey = k
+    m.tmdbOn = k <> ""
     refresh = false
     if type(params) = "roAssociativeArray" then
         t = type(params.refresh)
@@ -129,6 +141,7 @@ sub onListResponse()
         return
     end if
     m.allRecs = res.recordings
+    forgetSharedPositionCache()   ' the server's positions are current now
     applyView()
 end sub
 
@@ -154,7 +167,7 @@ function sortLabel(id as string) as string
 end function
 
 function matchesSearch(r as object, q as string) as boolean
-    for each f in [r.title, r.subtitle, r.channel, r.description]
+    for each f in [r.title, r.subtitle, r.description]   ' not the channel: "bbc" should not match everything on BBC One
         if Instr(1, LCase(f), q) > 0 then return true
     end for
     return false
@@ -202,7 +215,7 @@ sub applyView()
     for each r in recs
         c = root.createChild("ContentNode")
         c.title = r.title
-        c.addFields({ rec: r, resumePos: getSavedPosition(r.uuid) })
+        c.addFields({ rec: r, resumePos: resumePosition(r) })
         if r.uuid = prevUuid then focusIdx = i
         i = i + 1
     end for
@@ -247,7 +260,7 @@ sub startSearch()
     m.searchPanel.visible = true
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
-    showHint(m.hint, "Matches title, episode, channel and description      {left}  Results      {back}  Cancel search      {rew}  Delete      {fwd}  Space      *  Clear text")
+    showHint(m.hint, "Matches title, episode and description      {left}  Results      {back}  Cancel search      {rew}  Delete      {fwd}  Space      *  Clear text")
 end sub
 
 sub onSearchTyped()
@@ -322,7 +335,7 @@ sub refreshPositions()
     if content = invalid then return
     for i = 0 to content.getChildCount() - 1
         c = content.getChild(i)
-        c.resumePos = getSavedPosition(c.rec.uuid)
+        c.resumePos = resumePosition(c.rec)
     end for
     onItemFocused()
 end sub
@@ -414,8 +427,15 @@ sub onItemFocused()
     end if
     r = node.rec
     m.details.visible = not m.searchPanel.visible   ' the keyboard has the space while searching
-    m.detTitle.text = r.title
+    m.detTitle.text = fullTitle(r.title, r.description)
     m.detSub.text = r.subtitle
+    ' no gap when there is no episode name (the layout spaces hidden items too)
+    hasSub = m.detSub.getParent() <> invalid
+    if r.subtitle = "" and hasSub then
+        m.detText.removeChild(m.detSub)
+    else if r.subtitle <> "" and not hasSub then
+        m.detText.insertChild(m.detSub, 1)
+    end if
     meta = []
     if r.channel <> "" then meta.Push(r.channel)
     d = formatDate(r.start)
@@ -428,7 +448,8 @@ sub onItemFocused()
     if line <> "" then meta.Push(line)
     if node.resumePos > 0 then meta.Push("Stopped at " + formatDuration(node.resumePos))
     m.detMeta.text = meta.Join(Chr(10))
-    m.detDesc.text = r.description
+    m.detDesc.text = descLines(r.title, r.description).Join(Chr(10))
+    scrollDetails(0)
     showRecordingImage(r)
 end sub
 
@@ -436,28 +457,80 @@ end sub
 
 ' Room is made for the picture as soon as a recording with one is focused
 ' (so the text does not jump); it is fetched once focus rests on it.
+' The picture: tvheadend's own, else (with a key in Settings) one from TMDB.
+' The text only moves down once a picture has arrived.
 sub showRecordingImage(r as object)
     src = r.image
-    if src = invalid or m.imgFailed.DoesExist(src) then src = ""
+    if src = invalid then src = ""
+    if src = "" and m.tmdbOn then src = tmdbSource(r)
+    if m.imgFailed.DoesExist(src) then src = ""
     m.imgWant = src
-    if src = "" then
-        m.detImage.visible = false
-        m.detText.translation = [30, 30]
-        m.detTitle.maxLines = 3
-        m.detDesc.maxLines = 8
+    if src <> "" and src = m.imgShown then
+        imageLayout(true)
         return
     end if
-    m.detText.translation = [30, 250]
-    m.detTitle.maxLines = 2
-    m.detDesc.maxLines = 3
-    if src <> m.imgShown then
-        m.detImage.visible = false
+    imageLayout(false)
+    if src <> "" then
         m.imageTimer.control = "stop"
         m.imageTimer.control = "start"
-    else
-        m.detImage.visible = true
     end if
 end sub
+
+' The picture, or an empty frame in its place.
+sub imageLayout(withImage as boolean)
+    m.detImage.visible = withImage
+    m.detPlace.visible = not withImage
+    m.detPlaceIcon.visible = not withImage
+end sub
+
+' ---------- Scrolling the details ----------
+
+function detailsOverflow() as integer
+    h = m.detText.boundingRect().height
+    view = 410   ' the height of detClip's clippingRect
+    if h <= view then return 0
+    return Int(h - view)
+end function
+
+' delta: pixels (+ down), or 0 to go back to the top.
+sub scrollDetails(delta as integer)
+    over = detailsOverflow()
+    if delta = 0 then m.detScroll = 0 else m.detScroll = m.detScroll + delta
+    if m.detScroll > over then m.detScroll = over
+    if m.detScroll < 0 then m.detScroll = 0
+    m.detText.translation = [0, -m.detScroll]
+    view = 410   ' the height of detClip's clippingRect
+    m.detTrack.visible = over > 0
+    m.detThumb.visible = over > 0
+    if over > 0 then
+        total = view + over
+        th = Int(view * view / total)
+        if th < 30 then th = 30
+        m.detThumb.height = th
+        m.detThumb.translation = [642, 250 + Int((view - th) * m.detScroll / over)]
+    end if
+end sub
+
+' "tmdb:<year>|<title>": Freeview films start their description "(2022) ...".
+' Drops "New: " and a "..." where the guide cut the title short.
+function tmdbSource(r as object) as string
+    t = r.title.Trim()
+    if LCase(Left(t, 5)) = "new: " then t = Mid(t, 6).Trim()
+    if Right(t, 3) = "..." then t = Left(t, Len(t) - 3).Trim()
+    if Right(t, 1) = Chr(8230) then t = Left(t, Len(t) - 1).Trim()
+    if t = "" then return ""
+    year = ""
+    d = r.description
+    if d <> invalid and Len(d) >= 6 and Left(d, 1) = "(" and Mid(d, 6, 1) = ")" then
+        y = Mid(d, 2, 4)
+        if y.ToInt() > 1900 and y.ToInt() < 2100 then year = y
+    end if
+    if year = "" and d <> invalid then   ' the BBC's "... [2002]"
+        mt = CreateObject("roRegex", "\[(\d{4})\]", "").Match(d)
+        if mt.Count() > 1 and mt[1].ToInt() > 1900 then year = mt[1]
+    end if
+    return "tmdb:" + year + "|" + t
+end function
 
 sub onImageTimer()
     if m.imgWant = "" or m.imgTask <> invalid then return   ' one at a time
@@ -474,8 +547,8 @@ sub onImageResponse()
     if res.ok then
         if res.src = m.imgWant then
             m.detImage.uri = res.path
-            m.detImage.visible = true
             m.imgShown = res.src
+            imageLayout(true)
         end if
     else
         m.imgFailed[res.src] = true
@@ -518,25 +591,29 @@ sub showOptions(sel = 0 as integer)
             labels.Push("Play")
             m.menuActions.Push("start")
         end if
-        labels.Push("Media info")
-        m.menuActions.Push("mediainfo")
         if node.resumePos > 0 then
             labels.Push("Mark as not played")
             m.menuActions.Push("unplayed")
         end if
-        labels.Push("Delete recording")
-        m.menuActions.Push("delete")
     end if
+    labels.Push("Sort: " + sortLabel(m.sortMode))
+    m.menuActions.Push("sort")
+    if node <> invalid then
+        labels.Push("Media info")
+        m.menuActions.Push("mediainfo")
+    end if
+    labels.Push("Refresh list")
+    m.menuActions.Push("refresh")
     labels.Push("Search...")
     m.menuActions.Push("search")
     if m.searchText <> "" then
         labels.Push("Clear search")
         m.menuActions.Push("clearsearch")
     end if
-    labels.Push("Sort: " + sortLabel(m.sortMode))
-    m.menuActions.Push("sort")
-    labels.Push("Refresh list")
-    m.menuActions.Push("refresh")
+    if node <> invalid then
+        labels.Push("Delete recording")
+        m.menuActions.Push("delete")
+    end if
     showDialog(title, msg, labels, onMenuChoice, sel)
 end sub
 
@@ -651,7 +728,14 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if node <> invalid then requestPlay(node, node.resumePos)
         return true
     else if key = "right" then
-        if m.searchText <> "" then startSearch()   ' back to the keyboard
+        if m.searchPanel.visible then
+            startSearch()   ' back to the keyboard
+        else
+            scrollDetails(300)
+        end if
+        return true
+    else if key = "left" then
+        if not m.searchPanel.visible then scrollDetails(-300)
         return true
     else if key = "rewind" then
         listPage(m.list, -1, m.visibleRows)

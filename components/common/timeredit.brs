@@ -48,7 +48,7 @@ sub showTimerMenu(sel as integer)
     if t.comment <> "" then lines.Push(t.comment)
     if t.description <> "" then
         lines.Push("")
-        lines.Push(t.description)
+        lines.Append(descLines(t.title, t.description))
     end if
 
     m.timerActions = []

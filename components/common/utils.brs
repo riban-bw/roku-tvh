@@ -35,12 +35,21 @@ function configDefaults() as object
         liveProfile: ""
         sortIgnore: "The, A, An"
         mpeg2Proxy: "auto"
+        resumeShared: "on"   ' resume points kept on the tvheadend server, shared by all Rokus
+        tmdbKey: ""          ' themoviedb.org API key, for recording pictures
     }
+end function
+
+' The setting names, spelled as they are saved. (Looping over the defaults
+' instead gives the names in lower case, and registry keys are case-sensitive,
+' so settings such as skipBack were saved but never read back.)
+function configKeys() as object
+    return ["host", "port", "user", "pass", "skipBack", "skipFwd", "liveProfile", "sortIgnore", "mpeg2Proxy", "resumeShared", "tmdbKey"]
 end function
 
 function getConfig() as object
     cfg = configDefaults()
-    for each k in cfg
+    for each k in configKeys()
         cfg[k] = regRead("tvh_config", k, cfg[k])
     end for
     return cfg
@@ -111,18 +120,66 @@ end function
 
 ' ---------- Resume positions ----------
 
-function getSavedPosition(uuid as string) as integer
-    v = regRead("tvh_positions", uuid, "")
+' Either on this Roku (registry), or shared: the recording's playposition
+' on the tvheadend server, which every Roku (and Kodi) uses. Positions
+' saved while shared are also kept in "tvh_shared_pos" until the list next
+' reloads from the server, so the list shows them straight away.
+
+function sharedPositions() as boolean
+    return getConfig().resumeShared <> "off"
+end function
+
+' rec: a recording (its playPos is the server's value).
+function resumePosition(rec as object) as integer
+    if sharedPositions() then
+        v = regRead("tvh_shared_pos", rec.uuid, "")
+        if v <> "" then return v.ToInt()
+        if rec.playPos <> invalid and rec.playPos > 0 then return rec.playPos
+        ' fall through: a point saved on this Roku before sharing was on
+    end if
+    v = regRead("tvh_positions", rec.uuid, "")
     if v = "" then return 0
     return v.ToInt()
 end function
 
 sub savePosition(uuid as string, secs as integer)
-    regWrite("tvh_positions", uuid, secs.ToStr())
+    if sharedPositions() then
+        regWrite("tvh_shared_pos", uuid, secs.ToStr())
+        regDelete("tvh_positions", uuid)
+        sendSharedPosition(uuid, secs)
+    else
+        regWrite("tvh_positions", uuid, secs.ToStr())
+    end if
 end sub
 
 sub clearPosition(uuid as string)
     regDelete("tvh_positions", uuid)
+    if sharedPositions() then
+        regWrite("tvh_shared_pos", uuid, "0")
+        sendSharedPosition(uuid, 0)
+    end if
+end sub
+
+' The list has just been loaded from the server: its values are current.
+sub forgetSharedPositionCache()
+    sec = CreateObject("roRegistrySection", "tvh_shared_pos")
+    for each k in sec.GetKeyList()
+        sec.Delete(k)
+    end for
+    sec.Flush()
+end sub
+
+sub sendSharedPosition(uuid as string, secs as integer)
+    if m.posTasks = invalid then m.posTasks = []
+    keep = []
+    for each t in m.posTasks
+        if t.state = "run" or t.state = "init" then keep.Push(t)
+    end for
+    t = CreateObject("roSGNode", "ApiTask")
+    t.request = { action: "setplaypos", cfg: getConfig(), uuid: uuid, pos: secs }
+    t.control = "RUN"
+    keep.Push(t)
+    m.posTasks = keep
 end sub
 
 ' ---------- Type helpers ----------
@@ -235,6 +292,111 @@ function formatSize(bytes as dynamic) as string
     return Int(mb + 0.5).ToStr() + " MB"
 end function
 
+'' ---------- Programme descriptions ----------
+' UK guide data packs several things into one paragraph, e.g.
+'   "...East. 8/15. The team hijack a scam call centre. Strong language. Also in HD. [S]"
+' (the end of a title cut short, the episode, the text, a warning, flags).
+' Returns them as separate lines:
+'   "8/15. ..." -> "Episode 8 of 15";  "(2022) ..." -> "Year: 2022"
+'   the text;  a trailing warning sentence;  "Subtitles  ·  Also in HD".
+' title: the programme title (its "..." continuation is dropped from the text;
+' see fullTitle).
+function descLines(title as dynamic, desc as dynamic) as object
+    p = splitDescription(title, desc)
+    lines = []
+    if p.info <> "" then lines.Push(p.info)
+    if p.text <> "" then lines.Push(p.text)
+    if p.warning <> "" then lines.Push(p.warning)
+    if p.flags.Count() > 0 then lines.Push(p.flags.Join("  " + Chr(183) + "  "))
+    return lines
+end function
+
+' The title with the guide's "Look..." + "...East." continuation joined up.
+function fullTitle(title as dynamic, desc as dynamic) as string
+    return splitDescription(title, desc).title
+end function
+
+function splitDescription(title as dynamic, desc as dynamic) as object
+    t = ""
+    if isStr(title) then t = title
+    d = ""
+    if isStr(desc) then d = desc.Trim()
+    res = { title: t, info: "", text: "", warning: "", flags: [] }
+    ' a title cut short: "including Look..." / "...East. The latest..."
+    if Left(d, 3) = "..." then
+        d = Mid(d, 4)
+        cut = Instr(1, d, ". ")
+        if cut = 0 and Right(d, 1) = "." then cut = Len(d)
+        if cut > 0 and cut < 60 then
+            cont = Left(d, cut - 1)
+            d = Mid(d, cut + 1).Trim()
+            if Right(t, 3) = "..." then t = Left(t, Len(t) - 3).Trim() + " " + cont
+            res.title = t
+        end if
+    end if
+    ' flags at the end: [S], [AD,S], [SL] ...
+    names = { S: "Subtitles", AD: "Audio description", SL: "Signed", HD: "HD" }
+    ' and a film's year, which the BBC puts at the end: "[2002]"
+    reFlag = CreateObject("roRegex", "\s*\[([A-Za-z0-9,]+)\]\s*$", "")
+    endYear = ""
+    while true
+        mt = reFlag.Match(d)
+        if mt.Count() < 2 then exit while
+        if Len(mt[1]) = 4 and mt[1].ToInt() > 1900 then
+            endYear = mt[1]
+        else
+            found = []
+            for each f in mt[1].Split(",")
+                n = names[UCase(f.Trim())]
+                if n = invalid then n = f.Trim()
+                found.Push(n)
+            end for
+            found.Append(res.flags)
+            res.flags = found
+        end if
+        d = Left(d, Len(d) - Len(mt[0])).Trim()
+    end while
+    reHd = CreateObject("roRegex", "\s*Also in HD\.?", "i")
+    if reHd.IsMatch(d) then
+        d = reHd.ReplaceAll(d, "").Trim()
+        res.flags.Push("Also in HD")
+    end if
+    ' year (films) or episode at the start
+    reYear = CreateObject("roRegex", "^\((\d{4})\)\s*", "")
+    mt = reYear.Match(d)
+    if mt.Count() > 1 then
+        res.info = "Year: " + mt[1]
+        d = Mid(d, Len(mt[0]) + 1)
+    end if
+    if res.info = "" and endYear <> "" then res.info = "Year: " + endYear
+    reEp = CreateObject("roRegex", "^(\d+)/(\d+)(,\s*series\s*(\d+))?[.,:]?\s+", "i")
+    mt = reEp.Match(d)
+    if mt.Count() > 2 then
+        ep = "Episode " + mt[1] + " of " + mt[2]
+        if mt.Count() > 4 and mt[4] <> "" then ep = "Series " + mt[4] + ", " + LCase(Left(ep, 1)) + Mid(ep, 2)
+        if res.info <> "" then res.info = res.info + "  " + Chr(183) + "  " + ep else res.info = ep
+        d = Mid(d, Len(mt[0]) + 1)
+    end if
+    ' a content warning as the last sentence
+    body = d
+    if Right(body, 1) = "." then body = Left(body, Len(body) - 1)
+    last = body
+    k = 0
+    while true
+        n = Instr(k + 1, body, ". ")
+        if n = 0 then exit while
+        k = n
+    end while
+    if k > 0 then last = Mid(body, k + 2)
+    reWarn = CreateObject("roRegex", "^(contains |strong |very strong |some (strong|violence|violent|sexual|bad|offensive|upsetting|disturbing|scenes|language|swearing)|graphic |mild |flashing images|violence|violent scenes|sexual|swearing|language|nudity|disturbing|upsetting)", "i")
+    if k > 0 and Len(last) < 90 and reWarn.IsMatch(last) then
+        res.warning = last
+        d = Left(body, k)
+    end if
+    res.text = d.Trim()
+    return res
+end function
+
 ' Lines of text describing a recording, used by the info dialogs.
 function buildInfoLines(rec as object, secs as integer) as object
     lines = []
@@ -252,7 +414,7 @@ function buildInfoLines(rec as object, secs as integer) as object
     if secs > 0 then lines.Push("Stopped at " + formatDuration(secs) + " of " + formatDuration(rec.duration))
     if rec.description <> "" then
         lines.Push("")
-        lines.Push(rec.description)
+        lines.Append(descLines(rec.title, rec.description))
     end if
     if lines.Count() = 0 then lines.Push("No further information.")
     return lines

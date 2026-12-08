@@ -525,14 +525,14 @@ sub gridShowDetails()
         meta.Push("Recorded")
     end if
     m.gridMeta.text = meta.Join("   " + Chr(183) + "   ")
-    m.gridDesc.text = ev.description
+    m.gridDesc.text = descLines(ev.title, ev.description).Join("   " + Chr(183) + "   ")   ' one line here: little room
 end sub
 
 sub gridHint()
     if m.searchText <> "" then
-        showHint(m.hint, "{arrows}  Move between matches      OK  Info / record      {play}  Watch live      {rew}{fwd}  Day      *  Menu      {back}  End search")
+        showHint(m.hint, "{arrows}  Move between matches      OK  Menu      {play}  Watch live      {rew}{fwd}  Day      {back}  End search")
     else
-        showHint(m.hint, "{arrows}  Move      OK  Info / record      {play}  Watch live      {rew}{fwd}  Day      {replay}  List view      *  Menu      " + backHint())
+        showHint(m.hint, "{arrows}  Move      OK  Menu      {play}  Watch live      {rew}{fwd}  Day      {replay}  List view      " + backHint())
     end if
 end sub
 
@@ -569,11 +569,11 @@ function gridKey(key as string) as boolean
     else if key = "fastforward" then
         gridDay(1)
     else if key = "OK" then
-        onProgramSelected()
+        showFocusedMenu()   ' the programme's, or the channel's on an empty row
     else if key = "play" then
         watchLive()
     else if key = "options" then
-        showScreenMenu()
+        showFocusedMenu()
     else if key = "replay" then
         setGridMode(false)
     else if key = "back" then
