@@ -2,6 +2,15 @@
 
 VDR is a Roku SceneGraph channel for tvheadend. Use it to browse and watch finished recordings, manage timers, and watch live TV.
 
+| | |
+|---|---|
+| ![Home menu](docs/screenshots/home.jpg) | ![Recordings](docs/screenshots/recordings.jpg) |
+| Home menu | Recordings, with details and disk usage |
+| ![TV guide grid](docs/screenshots/guide-grid.jpg) | ![TV guide list](docs/screenshots/guide-list.jpg) |
+| TV guide, grid view (programmes on now in green) | TV guide, list view |
+| ![Timers](docs/screenshots/timers.jpg) | ![New timer](docs/screenshots/new-timer.jpg) |
+| Timers | New timer |
+
 ## Features
 
 - A list of finished recordings, newest first. Each row shows the title, subtitle, channel, date, length and a progress bar if you have watched part of it. A side panel shows the full details and description of the selected recording.
@@ -50,7 +59,13 @@ The Timers screen looks like Recordings. The list of upcoming and in-progress re
 
 Leaving the menu with unsaved changes asks whether to save them. Up/Down wrap, Rewind/Fast Fwd page, ✱ opens a menu with search, refresh and **New timer...**, and Back returns to the home menu.
 
-**New timer** records a channel between two times, without a guide entry. It asks for the channel, the date (up to two weeks ahead), the start and end times (typed as 21:00, 2100 or 9pm; an end before the start means the next day) and an optional title, which defaults to the channel name. Changing the start keeps the length. Padding and priority can be set afterwards with the timer editor. The TV guide's ✱ menu has **New timer...** too, filled in from the selected programme. **Search** (✱ → Search...) filters by title, episode, channel and description.
+**New timer** records a channel between two times, without a guide entry. It asks for the channel, the start (day, up to two weeks ahead, and time), the end time and an optional title, which defaults to the channel name. Changing the start keeps the length. Padding and priority can be set afterwards with the timer editor. The TV guide's ✱ menu has **New timer...** too, filled in from the selected programme.
+
+Times are set with spin wheels: Up/Down change the selected wheel, Left/Right move between the day, hour and minute wheels, Rewind/Fast Fwd move by 10, OK sets and Back cancels. The hour wheel runs 12 AM to 11 PM, so spinning past 11 AM gives 12 PM. An end time earlier than the start means the next day, and the picker shows the resulting length as you spin.
+
+![Time picker](docs/screenshots/time-picker.jpg)
+
+The timer editor also has **Start** and **End** for timers made this way (only *End* while it is recording). Timers made from the guide follow the guide's times, so tvheadend would undo a change to them; use *Start early* / *End late* instead. **Search** (✱ → Search...) filters by title, episode, channel and description.
 
 **TV guide**
 
@@ -108,7 +123,7 @@ While scanning, the picture jumps to the scan position every two seconds (every 
 1. Turn on developer mode on the Roku: press Home 3×, Up 2×, Right, Left, Right, Left, Right, and set a password.
 2. Build and install:
    ```sh
-   make install ROKU_PASS=yourdevpassword            # ROKU_IP defaults to 192.168.1.150
+   make install ROKU_PASS=yourdevpassword            # ROKU_IP defaults to 192.168.1.151
    ```
    This installs the app as squashfs (smaller on the Roku and quicker to start). Or run `make` and upload `out/tvh-recordings.zip` at `http://<roku-ip>/` with *Install with squashfs*.
 3. On first start, enter the server address, port (default 9981), and a username and password if your server needs a login.
@@ -206,9 +221,10 @@ components/TimersScreen.*       timers list, details, timer editing
 components/EpgScreen.*          TV guide list view, search, programme menu
 components/EpgGrid.brs          TV guide grid (timeline) view
 components/SearchKeyboard.*     search keyboard
+components/SpinDialog.*         spin-wheel picker (timer times)
 components/PlayerScreen.*       video + custom transport controls + resume saving
 components/SettingsScreen.*     server / login / step sizes
 components/ApiTask.*            HTTP calls to tvheadend (list, delete, play URL)
-components/common/              shared helpers (registry, formatting, dialogs, disk usage, timer editor)
+components/common/              shared helpers (registry, formatting, dialogs, disk usage, timer editor, new timer, time picking)
 tools/make_images.py            regenerates icons/splash
 ```

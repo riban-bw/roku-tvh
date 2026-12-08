@@ -1,12 +1,12 @@
 # Build and sideload the channel.
 #   make            -> out/tvh-recordings.zip
-#   make install ROKU_PASS=devpassword          (ROKU_IP defaults to 192.168.1.150;
+#   make install ROKU_PASS=devpassword          (ROKU_IP defaults to 192.168.1.151;
 #                                               installed as squashfs)
 APP     := tvh-recordings
 ZIP     := out/$(APP).zip
 SOURCES := manifest $(shell find source components images -type f)
 ROKU_USER ?= rokudev
-ROKU_IP   ?= 192.168.1.150
+ROKU_IP   ?= 192.168.1.151
 
 $(ZIP): $(SOURCES)
 	@mkdir -p out

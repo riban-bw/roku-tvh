@@ -22,6 +22,34 @@ sub showDialog(title as string, message as object, buttons as object, cb as dyna
     d.setFocus(true)
 end sub
 
+'' Spin-wheel picker (see SpinDialog). The chosen index in each column is
+' in m.dialogValues when cb runs; liveCb (optional) is called with the
+' values as they change.
+sub showSpinDialog(title as string, message as object, columns as object, cb as dynamic, liveCb = invalid as dynamic, focusColumn = 0 as integer)
+    closeDialog(false)
+    d = CreateObject("roSGNode", "SpinDialog")
+    d.focusColumn = focusColumn
+    d.title = title
+    d.message = message
+    d.columns = columns
+    d.observeField("buttonSelected", "onDialogButton")
+    d.observeField("wasClosed", "onDialogClosed")
+    d.observeField("values", "onSpinValues")
+    m.dialog = d
+    m.dialogIsKeyboard = false
+    m.dialogIsSpin = true
+    m.dialogCb = cb
+    m.dialogLiveCb = liveCb
+    m.top.appendChild(d)
+    d.setFocus(true)
+end sub
+
+sub onSpinValues()
+    if m.dialog = invalid or m.dialogIsSpin <> true then return
+    cb = m.dialogLiveCb
+    if isFunc(cb) then cb(m.dialog.values)
+end sub
+
 ' On-screen keyboard (system dialog). The entered text is in m.dialogText
 ' when cb runs.
 sub showTextDialog(title as string, message as object, text as string, buttons as object, cb as dynamic)
@@ -44,6 +72,7 @@ sub onDialogButton()
     idx = m.dialog.buttonSelected
     m.dialogText = ""
     if m.dialogIsKeyboard = true then m.dialogText = m.dialog.text
+    if m.dialogIsSpin = true then m.dialogValues = m.dialog.values
     cb = m.dialogCb
     closeDialog(true)
     if isFunc(cb) then cb(idx)
@@ -60,6 +89,7 @@ sub closeDialog(refocus as boolean)
     if m.dialog <> invalid then
         m.dialog.unobserveField("buttonSelected")
         m.dialog.unobserveField("wasClosed")
+        if m.dialogIsSpin = true then m.dialog.unobserveField("values")
         if m.dialogIsKeyboard = true then
             m.dialog.close = true
         else
@@ -68,7 +98,9 @@ sub closeDialog(refocus as boolean)
         m.dialog = invalid
     end if
     m.dialogCb = invalid
+    m.dialogLiveCb = invalid
     m.dialogIsKeyboard = false
+    m.dialogIsSpin = false
     if refocus and m.focusTarget <> invalid then m.focusTarget.setFocus(true)
 end sub
 

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modal spin-wheel picker: a row of columns (for example day, hour,
+     minute, AM/PM). Up/Down spin the focused column, Left/Right move between
+     columns, Rewind/Fast Fwd spin by 10, OK sets, Back cancels. Shown by
+     common/dialog.brs (showSpinDialog). -->
+<component name="SpinDialog" extends="Group">
+    <interface>
+        <field id="title" type="string" onChange="layout" />
+        <!-- each column: { values: [strings], sel: index, width: pixels,
+             wrap: true (default) to spin round from the last to the first } -->
+        <field id="columns" type="array" onChange="layout" />
+        <field id="focusColumn" type="integer" />
+        <!-- a line or two above the wheel; may be changed while open -->
+        <field id="message" type="stringarray" onChange="showMessage" />
+        <!-- the selected index in each column, updated as it spins -->
+        <field id="values" type="intarray" alwaysNotify="true" />
+        <field id="buttonSelected" type="integer" alwaysNotify="true" />
+        <field id="wasClosed" type="boolean" alwaysNotify="true" />
+        <field id="close" type="boolean" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/SpinDialog.brs" />
+    <children>
+        <Rectangle width="1920" height="1080" color="0x000000B8" />
+        <Group id="panel">
+            <Rectangle id="panelBg" color="0x1C2A36FF" />
+            <Rectangle id="panelAccent" height="6" color="0x2E9BFFFF" />
+            <Label id="title" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" translation="[40,36]" />
+            <Label id="message" wrap="true" maxLines="2" lineSpacing="4" font="font:SmallSystemFont" color="0xD8DEE4FF" translation="[40,96]" />
+            <Group id="wheels" />
+            <Label id="hint" font="font:SmallestSystemFont" color="0x7F8C99FF" text="Up/Down  Change    Left/Right  Move    OK  Set    Back  Cancel" />
+        </Group>
+    </children>
+</component>

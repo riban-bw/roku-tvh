@@ -190,6 +190,9 @@ function mapTimer(e as object) as object
     if bt = "Boolean" or bt = "roBoolean" then t.enabled = e.enabled
     t.status = toStr(e.sched_status)
     t.comment = toStr(e.comment)
+    ' made by hand (not from a guide entry): its times can be changed, as
+    ' tvheadend keeps a guide-made timer's times in step with the guide
+    t.manual = toInt(e.broadcast) <= 0
     return t
 end function
 

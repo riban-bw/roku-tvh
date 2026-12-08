@@ -6,7 +6,9 @@
 sub openTimerEditor(t as object)
     m.priorities = timerPriorities()
     m.paddings = [0, 1, 2, 5, 10, 15, 30, 45, 60]
-    m.edit = t   ' changes are only sent on "Save changes"
+    ' a copy: changes are only sent (and shown in the list) on "Save changes"
+    m.edit = {}
+    m.edit.Append(t)
     m.editDirty = false
     m.lastTimerSel = 0
     showTimerMenu(0)
@@ -55,6 +57,16 @@ sub showTimerMenu(sel as integer)
     if not t.enabled then enabledText = "No"
     labels.Push("Enabled: " + enabledText)
     m.timerActions.Push("enabled")
+    if t.manual = true then
+        if t.status <> "recording" then
+            labels.Push("Start: " + shortDayTime(t.start))
+            m.timerActions.Push("start")
+        end if
+        endText = formatTime(t.finish)
+        if localDayStart(t.finish) <> localDayStart(t.start) then endText = endText + " (next day)"
+        labels.Push("End: " + endText)
+        m.timerActions.Push("end")
+    end if
     labels.Push("Start early: " + paddingLabel(t.startExtra))
     m.timerActions.Push("startExtra")
     labels.Push("End late: " + paddingLabel(t.stopExtra))
@@ -95,6 +107,10 @@ sub onTimerMenu(idx as integer)
         m.edit.enabled = not m.edit.enabled
         m.editDirty = true
         showTimerMenu(idx)
+    else if action = "start" then
+        pickDayTime("Start", m.edit.start, onTimerStartPicked)
+    else if action = "end" then
+        pickEndTime("End", m.edit.start, m.edit.finish, onTimerEndPicked)
     else if action = "startExtra" or action = "stopExtra" then
         m.padField = action
         labels = []
@@ -173,8 +189,32 @@ sub onTimerStopConfirm(idx as integer)
     timerEditRun({ action: "timerStop", uuid: m.edit.uuid })
 end sub
 
+sub onTimerStartPicked(t as integer)
+    if t >= 0 and t <> m.edit.start then
+        ' keep the length when the start moves
+        m.edit.finish = t + (m.edit.finish - m.edit.start)
+        m.edit.start = t
+        m.edit.timesChanged = true
+        m.editDirty = true
+    end if
+    showTimerMenu(m.lastTimerSel)
+end sub
+
+sub onTimerEndPicked(t as integer)
+    if t >= 0 and t <> m.edit.finish then
+        m.edit.finish = t
+        m.edit.timesChanged = true
+        m.editDirty = true
+    end if
+    showTimerMenu(m.lastTimerSel)
+end sub
+
 sub saveTimerEdit()
     node = { uuid: m.edit.uuid, enabled: m.edit.enabled, start_extra: m.edit.startExtra, stop_extra: m.edit.stopExtra }
+    if m.edit.timesChanged = true then
+        node.start = m.edit.start
+        node["stop"] = m.edit.finish
+    end if
     if m.edit.pri >= 0 then node.pri = m.edit.pri
     timerEditRun({ action: "timerSave", node: node })
 end sub
