@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -212,6 +213,46 @@ class Progress(threading.Thread):
                 self.errors = (self.errors + [line])[-5:]
 
 
+# The Pi's hardware encoder driver can crash (kernel log: "bcm2835-codec:
+# Mutex fail"); then every hardware ffmpeg hangs without output until the
+# Pi is rebooted. After a hardware start gives nothing for HW_TIMEOUT
+# seconds, use software encoding for HW_RETRY seconds before trying the
+# hardware again.
+HW_TIMEOUT = 12
+HW_RETRY = 600
+hw_broken_until = 0.0
+
+
+def reap(proc):
+    """Kill ffmpeg and collect it in the background: one stuck in the
+    hardware driver can take a while to die."""
+    proc.kill()
+    threading.Thread(target=proc.wait, daemon=True).start()
+
+
+def watch_client(sock, proc, gone):
+    """Stops ffmpeg as soon as the Roku hangs up. The handler only notices
+    a closed connection when it next writes, and it may be waiting for
+    ffmpeg (a live channel with no data yet) or holding back a recording
+    that is far enough ahead - meanwhile ffmpeg would hold its tuner and
+    a hardware encoder session for good."""
+    import select
+    while proc.poll() is None:
+        try:
+            readable, _, _ = select.select([sock], [], [], 1.0)
+            if not readable:
+                continue
+            if sock.recv(1, socket.MSG_PEEK) == b"":
+                gone.set()
+                proc.kill()
+                return
+            time.sleep(1)   # unexpected data from the client: ignore it
+        except (OSError, ValueError):
+            gone.set()
+            proc.kill()
+            return
+
+
 # ---------- HTTP ----------
 
 class Handler(BaseHTTPRequestHandler):
@@ -332,7 +373,10 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         if self.command == "HEAD":
             return
-        software = False
+        global hw_broken_until
+        software = time.monotonic() < hw_broken_until
+        if software and not copy_video:
+            log.info("hardware encoder marked broken: software for %s", label)
         for attempt in range(2):
             cmd = ffmpeg_cmd(source, info, start, live, software)
             log.info("start %s at %ss (%s)", label, start,
@@ -340,15 +384,27 @@ class Handler(BaseHTTPRequestHandler):
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             progress = Progress(proc.stderr)
             progress.start()
+            gone = threading.Event()
+            threading.Thread(target=watch_client, args=(self.connection, proc, gone), daemon=True).start()
             sent = 0
             began = None
+            if not software and not copy_video:
+                import select
+                ready, _, _ = select.select([proc.stdout], [], [], HW_TIMEOUT)
+                if not ready and not gone.is_set():
+                    hw_broken_until = time.monotonic() + HW_RETRY
+                    log.warning("hardware encoder gave nothing in %ds for %s: using software for %d min "
+                                "(if this repeats, the Pi needs a reboot)", HW_TIMEOUT, label, HW_RETRY // 60)
+                    reap(proc)
+                    software = True
+                    continue
             try:
                 while True:
                     # Recordings: stay at most --lead seconds ahead of real
                     # time (the Roku would otherwise buffer minutes ahead,
                     # keeping the CPU busy for video that may never be watched)
                     if began is not None and not live:
-                        while progress.seconds - (time.monotonic() - began) > ARGS.lead:
+                        while progress.seconds - (time.monotonic() - began) > ARGS.lead and not gone.is_set():
                             time.sleep(0.25)
                     chunk = proc.stdout.read(65536)
                     if not chunk:
@@ -358,12 +414,18 @@ class Handler(BaseHTTPRequestHandler):
                         began = time.monotonic()
                     sent += len(chunk)
             except (BrokenPipeError, ConnectionResetError):
-                log.info("client closed %s after %d KB", label, sent // 1024)
+                gone.set()
             finally:
                 proc.kill()
-                proc.wait()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    reap(proc)   # stuck in the hardware driver
                 progress.join(timeout=2)
                 err = "\n".join(progress.errors)
+            if gone.is_set():
+                log.info("client closed %s after %d KB", label, sent // 1024)
+                break   # nobody to send to: no retry
             if sent == 0 and not software and not copy_video:
                 # hardware encoder busy or missing: try software once
                 log.warning("hardware encode failed for %s: %s", label, err[-400:])

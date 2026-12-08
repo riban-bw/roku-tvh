@@ -161,6 +161,7 @@ sub chooseRoute(startPos as integer)
         return
     end if
     m.routeStart = startPos
+    if m.infoTask <> invalid then m.infoTask.unobserveField("response")
     m.infoTask = CreateObject("roSGNode", "ApiTask")
     m.infoTask.observeField("response", "onProxyInfo")
     kind = "recording"
@@ -173,10 +174,12 @@ sub chooseRoute(startPos as integer)
     m.infoTask.control = "RUN"
 end sub
 
-sub onProxyInfo()
+sub onProxyInfo(evt as object)
+    ' only the current request counts (an older one may answer late)
+    if m.infoTask = invalid or not m.infoTask.isSameNode(evt.getRoSGNode()) then return
     res = m.infoTask.response
     m.infoTask = invalid
-    if not m.active then return
+    if not m.active or res = invalid then return
     if res.ok and res.codec <> "" then
         if res.codec = "mpeg2video" then
             rememberCodec(m.mpegKey, "mpeg2")
@@ -195,6 +198,7 @@ sub loadStream(startPos as integer)
         playProxy(startPos)
         return
     end if
+    if m.urlTask <> invalid then m.urlTask.unobserveField("response")
     m.urlTask = CreateObject("roSGNode", "ApiTask")
     m.urlTask.observeField("response", "onUrlResponse")
     if m.live then
@@ -205,10 +209,12 @@ sub loadStream(startPos as integer)
     m.urlTask.control = "RUN"
 end sub
 
-sub onUrlResponse()
+sub onUrlResponse(evt as object)
+    ' only the current request counts (an older one may answer late)
+    if m.urlTask = invalid or not m.urlTask.isSameNode(evt.getRoSGNode()) then return
     res = m.urlTask.response
     m.urlTask = invalid
-    if not m.active then return
+    if not m.active or res = invalid then return
     if not res.ok then
         fail("Could not start playback." + Chr(10) + res.error)
         return
