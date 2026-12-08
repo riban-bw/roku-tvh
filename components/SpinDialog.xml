@@ -18,6 +18,7 @@
         <field id="wasClosed" type="boolean" alwaysNotify="true" />
         <field id="close" type="boolean" />
     </interface>
+    <script type="text/brightscript" uri="pkg:/components/common/utils.brs" />
     <script type="text/brightscript" uri="pkg:/components/SpinDialog.brs" />
     <children>
         <Rectangle width="1920" height="1080" color="0x000000B8" />
@@ -27,7 +28,7 @@
             <Label id="title" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" translation="[40,36]" />
             <Label id="message" wrap="true" maxLines="2" lineSpacing="4" font="font:SmallSystemFont" color="0xD8DEE4FF" translation="[40,96]" />
             <Group id="wheels" />
-            <Label id="hint" font="font:SmallestSystemFont" color="0x7F8C99FF" text="Up/Down  Change    Left/Right  Move    OK  Set    Back  Cancel" />
+            <Label id="hint" font="font:SmallestSystemFont" color="0x7F8C99FF" />
         </Group>
     </children>
 </component>

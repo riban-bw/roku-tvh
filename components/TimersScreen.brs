@@ -20,7 +20,8 @@ sub init()
     m.busy.poster.width = 48
     m.busy.poster.height = 48
     m.hint = m.top.findNode("hint")
-    m.normalHint = m.hint.text
+    m.normalHint = "OK  Edit / cancel timer      {rew}{fwd}  Page      *  Menu, search      {back}  Home"
+    showHint(m.hint, m.normalHint)
     m.searchPanel = m.top.findNode("searchPanel")
     m.searchKb = m.top.findNode("searchKb")
     m.searchKb.observeField("text", "onSearchTyped")
@@ -180,7 +181,7 @@ sub startSearch()
     m.searchPanel.visible = true
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
-    m.hint.text = "Matches title, episode, channel and description      Left/Back  Results      Rew  Delete      Fwd  Space      *  Clear text"
+    showHint(m.hint, "Matches title, episode, channel and description      {left}/{back}  Results      {rew}  Delete      {fwd}  Space      *  Clear text")
 end sub
 
 sub showDetailsPanel()
@@ -214,7 +215,7 @@ sub closeSearchEntry()
     end if
     showDetailsPanel()
     m.list.setFocus(true)
-    m.hint.text = "OK  Edit / cancel timer      Right  Edit search      Rew/Fwd  Page      *  Menu      Back  End search"
+    showHint(m.hint, "OK  Edit / cancel timer      {right}  Edit search      {rew}{fwd}  Page      *  Menu      {back}  End search")
 end sub
 
 sub endSearch()
@@ -223,7 +224,7 @@ sub endSearch()
     m.searchTimer.control = "stop"
     showDetailsPanel()
     applyView()
-    m.hint.text = m.normalHint
+    showHint(m.hint, m.normalHint)
     m.list.setFocus(true)
 end sub
 

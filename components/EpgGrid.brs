@@ -530,9 +530,9 @@ end sub
 
 sub gridHint()
     if m.searchText <> "" then
-        m.hint.text = "Arrows  Move between matches      OK  Info / record      Play  Watch live      Rew/Fwd  Day      *  Menu      Back  End search"
+        showHint(m.hint, "{arrows}  Move between matches      OK  Info / record      {play}  Watch live      {rew}{fwd}  Day      *  Menu      {back}  End search")
     else
-        m.hint.text = "Arrows  Move      OK  Info / record      Play  Watch live      Rew/Fwd  Day      Replay  List view      *  Menu      " + backHint()
+        showHint(m.hint, "{arrows}  Move      OK  Info / record      {play}  Watch live      {rew}{fwd}  Day      {replay}  List view      *  Menu      " + backHint())
     end if
 end sub
 
@@ -599,7 +599,7 @@ sub gridStartSearch()
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
     m.focusTarget = m.searchKb
-    m.hint.text = "Finds programmes by title or description (2+ letters)      Right/Back  Results      Rew  Delete      Fwd  Space      *  Clear text"
+    showHint(m.hint, "Finds programmes by title or description (2+ letters)      {right}/{back}  Results      {rew}  Delete      {fwd}  Space      *  Clear text")
 end sub
 
 ' The search text changed (after the pause in typing).

@@ -51,8 +51,7 @@
             <Rectangle id="barMark" translation="[90,913]" width="6" height="36" color="0xFFFFFFFF" visible="false" />
             <Label id="posLabel" translation="[90,955]" width="400" font="font:SmallSystemFont" color="0xFFFFFFFF" />
             <Label id="durLabel" translation="[1430,955]" width="400" horizAlign="right" font="font:SmallSystemFont" color="0xC8D0D8FF" />
-            <Label id="hint" translation="[90,1010]" width="1740" horizAlign="center" font="font:SmallestSystemFont" color="0x8C99A6FF"
-                text="OK  controls     Play  pause / resume     Left/Right  step     Replay  short step back     Rew/Fwd  scan     Back  hide (again to stop)" />
+            <Label id="hint" translation="[90,1010]" width="1740" horizAlign="center" font="font:SmallestSystemFont" color="0x8C99A6FF" />
         </Group>
 
         <!-- picture size adjustment (MPEG-2 shown small on some Rokus) -->
@@ -60,8 +59,7 @@
             <Rectangle width="1100" height="270" color="0x000000C8" />
             <Label id="zoomTitle" translation="[30,25]" width="1040" horizAlign="center" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
             <Label id="zoomValue" translation="[30,85]" width="1040" horizAlign="center" font="font:LargeBoldSystemFont" color="0x2E9BFFFF" />
-            <Label translation="[30,170]" width="1040" wrap="true" horizAlign="center" font="font:SmallestSystemFont" color="0xC8D0D8FF"
-                text="Rew/Fwd  source size      Up/Down  zoom      Play  default      OK  save      Back  cancel" />
+            <Label id="zoomHint" translation="[30,170]" width="1040" horizAlign="center" font="font:SmallestSystemFont" color="0xC8D0D8FF" />
         </Group>
 
         <Timer id="osdTimer" duration="5" repeat="false" />

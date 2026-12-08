@@ -167,9 +167,101 @@ def rec_dot(size=20):
     ImageDraw.Draw(im).ellipse([2, 2, S - 3, S - 3], fill=(255, 64, 64, 255))
     im.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, "rec_dot.png"))
 
+def hint_replay(size=30):
+    """Instant Replay button for hint lines, like the label on the remote:
+    a 3/4 circle from 6 o'clock anticlockwise round to 9 o'clock, with the
+    arrow head at 9 o'clock (pointing down). White, tinted to the hint
+    colour on the Roku."""
+    S = size * 8
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    W = (255, 255, 255, 255)
+    cx = cy = S / 2
+    r = S * 0.33
+    t = int(S * 0.11)
+    # PIL draws clockwise from 3 o'clock: 9 o'clock (180) round to 6 (450)
+    d.arc([cx - r, cy - r, cx + r, cy + r], start=180, end=450, fill=W, width=t)
+    x = cx - r + t / 2 - 1   # centre line of the stroke at 9 o'clock
+    w = S * 0.17
+    d.polygon([(x - w, cy - S * 0.02), (x + w, cy - S * 0.02), (x, cy + S * 0.2)], fill=W)
+    im.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, "hint_replay.png"))
+
+def hint_keys(size=30):
+    """Remote buttons for hint lines (white, tinted on the Roku): rew, fwd,
+    play (play/pause), back, the direction keys (a triangle in a ring) and
+    arrows (all four)."""
+    S = size * 8
+    W = (255, 255, 255, 255)
+    c = S / 2
+
+    def new():
+        im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        return im, ImageDraw.Draw(im)
+
+    def save(im, name):
+        im.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, "hint_" + name + ".png"))
+
+    def tri(d, cx, cy, r, direction):
+        # solid triangle centred on (cx, cy), pointing left/right/up/down
+        if direction == "right":
+            pts = [(cx - r * 0.8, cy - r), (cx - r * 0.8, cy + r), (cx + r, cy)]
+        elif direction == "left":
+            pts = [(cx + r * 0.8, cy - r), (cx + r * 0.8, cy + r), (cx - r, cy)]
+        elif direction == "up":
+            pts = [(cx - r, cy + r * 0.8), (cx + r, cy + r * 0.8), (cx, cy - r)]
+        else:
+            pts = [(cx - r, cy - r * 0.8), (cx + r, cy - r * 0.8), (cx, cy + r)]
+        d.polygon(pts, fill=W)
+
+    # rewind / fast forward: two triangles
+    for name, direction, sgn in [("rew", "left", -1), ("fwd", "right", 1)]:
+        im, d = new()
+        r = S * 0.22
+        tri(d, c - sgn * S * 0.17, c, r, direction)
+        tri(d, c + sgn * S * 0.17, c, r, direction)
+        save(im, name)
+
+    # play/pause: triangle and two bars
+    im, d = new()
+    tri(d, S * 0.3, c, S * 0.22, "right")
+    bw = S * 0.09
+    for x in (S * 0.6, S * 0.79):
+        d.rectangle([x, c - S * 0.22, x + bw, c + S * 0.22], fill=W)
+    save(im, "play")
+
+    # back: arrow pointing left
+    im, d = new()
+    t = S * 0.11
+    d.rectangle([S * 0.32, c - t / 2, S * 0.88, c + t / 2], fill=W)
+    d.polygon([(S * 0.1, c), (S * 0.42, c - S * 0.27), (S * 0.42, c + S * 0.27)], fill=W)
+    save(im, "back")
+
+    # direction keys: a triangle in a ring
+    ring = S * 0.07
+    for direction in ("left", "right", "up", "down"):
+        im, d = new()
+        m = ring / 2 + 2
+        d.ellipse([m, m, S - m, S - m], outline=W, width=int(ring))
+        off = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}[direction]
+        tri(d, c + off[0] * S * 0.03, c + off[1] * S * 0.03, S * 0.2, direction)
+        save(im, direction)
+
+    # all four directions
+    im, d = new()
+    m = ring / 2 + 2
+    d.ellipse([m, m, S - m, S - m], outline=W, width=int(ring))
+    r = S * 0.1
+    tri(d, c - S * 0.25, c, r, "left")
+    tri(d, c + S * 0.25, c, r, "right")
+    tri(d, c, c - S * 0.25, r, "up")
+    tri(d, c, c + S * 0.25, r, "down")
+    save(im, "arrows")
+
 ctl_icons()
 home_icons()
 rec_dot()
+hint_replay()
+hint_keys()
 draw(290, 218, "icon_focus_hd.png")
 draw(540, 405, "icon_focus_fhd.png")
 draw(1280, 720, "splash_hd.png")

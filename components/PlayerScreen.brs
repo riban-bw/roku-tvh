@@ -44,9 +44,11 @@ sub init()
         { label: "480 x 576", w: 480, h: 576 }
         { label: "1280 x 720", w: 1280, h: 720 }
     ]
-    m.vodHint = m.hint.text
-    m.liveHint = "OK  controls     Up/Down  change channel     Back  hide (again to stop)"
-    m.ctlHint = "Left/Right  choose     OK  select     Play  pause / resume     Back  close"
+    m.vodHint = "OK  controls     {play}  pause / resume     {left}{right}  step     {replay}  short step back     {rew}{fwd}  scan     {back}  hide (again to stop)"
+    showHint(m.hint, m.vodHint)
+    showHint(m.top.findNode("zoomHint"), "{rew}{fwd}  source size      {up}{down}  zoom      {play}  default      OK  save      {back}  cancel")
+    m.liveHint = "OK  controls     {up}{down}  change channel     {back}  hide (again to stop)"
+    m.ctlHint = "{left}{right}  choose     OK  select     {play}  pause / resume     {back}  close"
     m.ctlPanel = m.top.findNode("ctlPanel")
     m.controls = m.top.findNode("controls")
     m.ctlLabel = m.top.findNode("ctlLabel")
@@ -567,11 +569,11 @@ end sub
 
 sub setHint()
     if m.ctlOpen then
-        m.hint.text = m.ctlHint
+        showHint(m.hint, m.ctlHint)
     else if m.live then
-        m.hint.text = m.liveHint
+        showHint(m.hint, m.liveHint)
     else
-        m.hint.text = m.vodHint
+        showHint(m.hint, m.vodHint)
     end if
 end sub
 

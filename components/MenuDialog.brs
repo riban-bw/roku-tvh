@@ -105,7 +105,10 @@ sub layout()
     panelH = contentY + contentH + 40
     if overflow then
         m.scrollHint.translation = [textX, contentY + contentH + 12]
+        showHint(m.scrollHint, "{left}{right}  scroll")
         panelH = panelH + 30
+    else
+        showHint(m.scrollHint, "")   ' also hides the icons
     end if
 
     m.panelBg.width = panelW

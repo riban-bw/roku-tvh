@@ -325,3 +325,83 @@ sub placeBusy()
     t = m.header.translation
     m.busy.translation = [t[0] + w + 24, t[1] + 6]
 end sub
+
+'' Sets a hint line. Remote buttons written as {name} are drawn as icons
+' (images/hint_<name>.png: replay, rew, fwd, play, back, left, right, up,
+' down, arrows), each over a gap left in the text, as the label's font has
+' no such symbols.
+sub showHint(label as object, text as string)
+    known = { replay: 1, rew: 1, fwd: 1, play: 1, back: 1, left: 1, right: 1, up: 1, down: 1, arrows: 1 }
+    gap = "     "
+    out = ""
+    marks = []
+    cur = 1
+    while cur <= Len(text)
+        p = Instr(cur, text, "{")
+        q = 0
+        if p > 0 then q = Instr(p, text, "}")
+        if p = 0 or q = 0 then
+            out = out + Mid(text, cur)
+            exit while
+        end if
+        name = Mid(text, p + 1, q - p - 1)
+        out = out + Mid(text, cur, p - cur)
+        if known.DoesExist(name) then
+            marks.Push({ name: name, before: out })
+            out = out + gap
+        else
+            out = out + Mid(text, p, q - p + 1)
+        end if
+        cur = q + 1
+    end while
+    label.text = out
+
+    if m.hintIcons = invalid then m.hintIcons = {}
+    icons = m.hintIcons[label.id]
+    if icons = invalid then icons = []
+    if marks.Count() > 0 then
+        parent = label.getParent()
+        size = 30
+        ' measure with an unseen label in the same font (a trailing "x"
+        ' keeps trailing spaces counted)
+        meas = CreateObject("roSGNode", "Label")
+        meas.font = label.font
+        meas.opacity = 0
+        parent.appendChild(meas)
+        meas.text = "x"
+        xr = meas.boundingRect()
+        meas.text = gap + "x"
+        wGap = meas.boundingRect().width - xr.width
+        meas.text = out
+        wFull = meas.boundingRect().width
+        x0 = label.translation[0]
+        if label.horizAlign = "center" then x0 = x0 + (label.width - wFull) / 2
+        y = Int(label.translation[1] + (xr.height - size) / 2)
+        for k = 0 to marks.Count() - 1
+            meas.text = marks[k].before + "x"
+            wBefore = meas.boundingRect().width - xr.width
+            if k >= icons.Count() then
+                ' just above the label, so dialogs opened later still cover it
+                icon = CreateObject("roSGNode", "Poster")
+                icon.width = size
+                icon.height = size
+                idx = parent.getChildCount()
+                for i = 0 to parent.getChildCount() - 1
+                    if parent.getChild(i).isSameNode(label) then idx = i + 1
+                end for
+                parent.insertChild(icon, idx)
+                icons.Push(icon)
+            end if
+            icon = icons[k]
+            icon.uri = "pkg:/images/hint_" + marks[k].name + ".png"
+            icon.translation = [Int(x0 + wBefore + (wGap - size) / 2), y]
+            icon.blendColor = label.color
+            icon.visible = true
+        end for
+        parent.removeChild(meas)
+    end if
+    for k = marks.Count() to icons.Count() - 1
+        icons[k].visible = false
+    end for
+    m.hintIcons[label.id] = icons
+end sub

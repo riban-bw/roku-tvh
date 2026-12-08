@@ -64,7 +64,6 @@
         <Timer id="searchTimer" duration="0.3" repeat="false" />
 
         <Label id="hint" translation="[90,1005]" width="1740"
-            text="OK  Info and options      Play  Resume / play      Rew/Fwd  Page      *  Options      Back  Home"
             font="font:SmallestSystemFont" color="0x7F8C99FF" />
     </children>
 </component>

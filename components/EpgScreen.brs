@@ -134,8 +134,8 @@ sub leaveScreen()
 end sub
 
 function backHint() as string
-    if m.pip then return "Back  Full screen"
-    return "Back  Home"
+    if m.pip then return "{back}  Full screen"
+    return "{back}  Home"
 end function
 
 ' ---------- Timer states ----------
@@ -238,7 +238,7 @@ sub focusChannels()
     end if
     m.focusTarget = m.channels
     m.channels.setFocus(true)
-    m.hint.text = "OK/Right  Programmes      Play  Watch live      Rew/Fwd  Page      Replay  Grid view      *  Menu      " + backHint()
+    showHint(m.hint, "OK/{right}  Programmes      {play}  Watch live      {rew}{fwd}  Page      {replay}  Grid view      *  Menu      " + backHint())
     updateHeader()
 end sub
 
@@ -246,8 +246,8 @@ sub focusPrograms()
     if m.programs.content = invalid or m.programs.content.getChildCount() = 0 then return
     m.focusTarget = m.programs
     m.programs.setFocus(true)
-    m.hint.text = "OK  Info / record      Play  Watch live      Left/Back  Channels      Rew/Fwd  Page      *  Menu"
-    if m.searchText <> "" then m.hint.text = "OK  Info / record      Play  Watch live      Left  Edit search      Back  End search      *  Menu"
+    showHint(m.hint, "OK  Info / record      {play}  Watch live      {left}/{back}  Channels      {rew}{fwd}  Page      *  Menu")
+    if m.searchText <> "" then showHint(m.hint, "OK  Info / record      {play}  Watch live      {left}  Edit search      {back}  End search      *  Menu")
     updateHeader()
 end sub
 
@@ -373,7 +373,7 @@ sub startSearch()
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
     m.focusTarget = m.searchKb
-    m.hint.text = "Finds programmes on all channels by title or description      Rew  Delete      Fwd  Space      Back  Done      *  Clear text"
+    showHint(m.hint, "Finds programmes on all channels by title or description      {rew}  Delete      {fwd}  Space      {back}  Done      *  Clear text")
     if m.searchText = "" then
         ' keep showing the channel's programmes (rebuilt for the narrower list)
         m.shownChannel = ""
@@ -448,7 +448,7 @@ sub closeSearchEntry()
         m.searchKb.setFocus(false)
         m.programs.setFocus(true)   ' empty: Back/Left from here ends the search
         m.focusTarget = m.programs
-        m.hint.text = "Back  End search      *  Menu"
+        showHint(m.hint, "{back}  End search      *  Menu")
     end if
 end sub
 

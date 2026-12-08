@@ -67,6 +67,7 @@ sub layout()
     m.message.width = panelW - 80
     m.hint.translation = [40, panelH - 56]
     m.hint.width = panelW - 80
+    showHint(m.hint, "{up}{down}  Change    {left}{right}  Move    OK  Set    {back}  Cancel")
     m.panelBg.width = panelW
     m.panelBg.height = panelH
     m.panelAccent.width = panelW

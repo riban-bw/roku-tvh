@@ -12,6 +12,7 @@
         <field id="wasClosed" type="boolean" alwaysNotify="true" />
         <field id="close" type="boolean" />
     </interface>
+    <script type="text/brightscript" uri="pkg:/components/common/utils.brs" />
     <script type="text/brightscript" uri="pkg:/components/MenuDialog.brs" />
     <children>
         <Rectangle width="1920" height="1080" color="0x000000B8" />
@@ -24,7 +25,7 @@
             </Group>
             <Rectangle id="textTrack" width="6" color="0x2A3642FF" />
             <Rectangle id="textThumb" width="6" color="0x2E9BFFFF" />
-            <Label id="scrollHint" font="font:SmallestSystemFont" color="0x7F8C99FF" text="Left / Right to scroll" />
+            <Label id="scrollHint" font="font:SmallestSystemFont" color="0x7F8C99FF" />
             <Group id="buttonGroup">
                 <Rectangle id="highlight" color="0x2E9BFFFF" />
                 <Group id="buttonLabels" />

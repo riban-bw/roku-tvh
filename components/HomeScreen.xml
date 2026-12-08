@@ -16,7 +16,6 @@
         <Label translation="[90,50]" width="1740" text="VDR" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
         <Group id="tiles" translation="[150,300]" />
         <Label id="hint" translation="[90,1005]" width="1740"
-            text="Left/Right  choose      OK  open      Back  exit"
             font="font:SmallestSystemFont" color="0x7F8C99FF" />
     </children>
 </component>

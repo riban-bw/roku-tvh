@@ -15,7 +15,8 @@ sub init()
     m.searchTimer.observeField("fire", "onSearchTimer")
     m.searchOpen = false
     m.hint = m.top.findNode("hint")
-    m.normalHint = m.hint.text
+    m.normalHint = "OK  Info and options      {play}  Resume / play      {rew}{fwd}  Page      *  Options      {back}  Home"
+    showHint(m.hint, m.normalHint)
     m.message = m.top.findNode("message")
     m.details = m.top.findNode("details")
     m.detTitle = m.top.findNode("detTitle")
@@ -235,7 +236,7 @@ sub startSearch()
     m.searchPanel.visible = true
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
-    m.hint.text = "Matches title, episode, channel and description      Left/Back  Results      Rew  Delete      Fwd  Space      *  Clear text"
+    showHint(m.hint, "Matches title, episode, channel and description      {left}/{back}  Results      {rew}  Delete      {fwd}  Space      *  Clear text")
 end sub
 
 sub onSearchTyped()
@@ -265,9 +266,9 @@ end sub
 
 sub setListHint()
     if m.searchText <> "" then
-        m.hint.text = "OK  Info and options      Play  Resume / play      Right  Edit search      Rew/Fwd  Page      *  Options      Back  End search"
+        showHint(m.hint, "OK  Info and options      {play}  Resume / play      {right}  Edit search      {rew}{fwd}  Page      *  Options      {back}  End search")
     else
-        m.hint.text = m.normalHint
+        showHint(m.hint, m.normalHint)
     end if
 end sub
 

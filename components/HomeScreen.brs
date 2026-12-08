@@ -36,6 +36,7 @@ sub init()
     m.index = 1
     m.focusTarget = m.top
     updateTiles()
+    showHint(m.top.findNode("hint"), "{left}{right}  choose      OK  open      {back}  exit")
 end sub
 
 ' params.selected: id of the tile to highlight

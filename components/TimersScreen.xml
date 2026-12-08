@@ -55,7 +55,6 @@
             <SearchKeyboard id="searchKb" translation="[63,120]" />
         </Group>
         <Timer id="searchTimer" duration="0.3" repeat="false" />
-        <Label id="hint" translation="[90,1005]" width="1740" font="font:SmallestSystemFont" color="0x7F8C99FF"
-            text="OK  Edit / cancel timer      Rew/Fwd  Page      *  Menu, search      Back  Home" />
+        <Label id="hint" translation="[90,1005]" width="1740" font="font:SmallestSystemFont" color="0x7F8C99FF" />
     </children>
 </component>
