@@ -39,6 +39,8 @@ sub runTask()
         res = proxyInfo(cfg, req.base, req.kind, req.id)
     else if action = "diskspace" then
         res = diskSpace(cfg)
+    else if action = "timerCreate" then
+        res = createTimer(cfg, req.conf)
     else if action = "record" then
         res = recordEvent(cfg, req.eventId)
     else
@@ -335,6 +337,18 @@ function proxyInfo(cfg as object, base as string, kind as string, id as string) 
     json = ParseJson(res.body)
     if type(json) <> "roAssociativeArray" then return { ok: false, error: "bad reply" }
     return { ok: true, codec: toStr(json.codec) }
+end function
+
+'' A timer entered by hand. conf: { channel (uuid), start, stop (epoch),
+' disp_title, start_extra, stop_extra, pri, comment } - the fields of
+' tvheadend's own "Add" form.
+function createTimer(cfg as object, conf as object) as object
+    conf.config_name = ""
+    res = httpRequest(cfg, "POST", "/api/dvr/entry/create", "conf=" + urlEscape(FormatJson(conf)))
+    if res.code <> 200 then return { ok: false, error: describeError(res) }
+    json = ParseJson(res.body)
+    if type(json) = "roAssociativeArray" and isStr(json.uuid) then return { ok: true, uuid: json.uuid }
+    return { ok: true, uuid: "" }
 end function
 
 function recordEvent(cfg as object, eventId as integer) as object

@@ -292,6 +292,31 @@ sub onItemSelected()
     openTimerEditor(node.timer)
 end sub
 
+'' New timer (common/newtimer.brs): it needs the channel list.
+sub newTimer()
+    if m.chanCache <> invalid then
+        openNewTimer(m.chanCache, {})
+        return
+    end if
+    setBusy(true)
+    m.chanTask = CreateObject("roSGNode", "ApiTask")
+    m.chanTask.observeField("response", "onNewTimerChannels")
+    m.chanTask.request = { action: "channels", cfg: getConfig() }
+    m.chanTask.control = "RUN"
+end sub
+
+sub onNewTimerChannels()
+    res = m.chanTask.response
+    m.chanTask = invalid
+    setBusy(false)
+    if not res.ok or res.channels.Count() = 0 then
+        showDialog("Could not load the channels", [res.error], ["OK"], invalid)
+        return
+    end if
+    m.chanCache = res.channels
+    openNewTimer(m.chanCache, {})
+end sub
+
 ' Timer editor (common/timeredit.brs) finished: reload if something changed.
 sub timerEditFinished(changed as boolean)
     if changed then loadTimers()
@@ -306,6 +331,8 @@ sub showScreenMenu()
         labels.Push("Edit timer")
         m.screenActions.Push("edit")
     end if
+    labels.Push("New timer...")
+    m.screenActions.Push("new")
     labels.Push("Search...")
     m.screenActions.Push("search")
     if m.searchText <> "" then
@@ -322,6 +349,8 @@ sub onScreenMenu(idx as integer)
     a = m.screenActions[idx]
     if a = "edit" then
         onItemSelected()
+    else if a = "new" then
+        newTimer()
     else if a = "search" then
         startSearch()
     else if a = "endsearch" then

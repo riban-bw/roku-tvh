@@ -1,6 +1,7 @@
 # Build and sideload the channel.
 #   make            -> out/tvh-recordings.zip
-#   make install ROKU_PASS=devpassword          (ROKU_IP defaults to 192.168.1.150)
+#   make install ROKU_PASS=devpassword          (ROKU_IP defaults to 192.168.1.150;
+#                                               installed as squashfs)
 APP     := tvh-recordings
 ZIP     := out/$(APP).zip
 SOURCES := manifest $(shell find source components images -type f)
@@ -20,7 +21,7 @@ install: $(ZIP)
 	@# round while the zip is uploading, which shows up as a 401: retry.
 	@for try in 1 2 3; do \
 		code=$$(curl -sS -o out/install.html -w '%{http_code}' --user "$(ROKU_USER):$(ROKU_PASS)" --digest \
-			-F "mysubmit=Install" -F "archive=@$(ZIP)" \
+			-F "mysubmit=Install with squashfs" -F "archive=@$(ZIP)" \
 			"http://$(ROKU_IP)/plugin_install" 2>/dev/null); \
 		[ "$$code" = "200" ] && break; \
 		sleep 1; \
@@ -30,7 +31,8 @@ install: $(ZIP)
 	elif [ "$$code" != "200" ]; then \
 		echo "Install failed: HTTP $$code from http://$(ROKU_IP)/plugin_install"; exit 1; \
 	fi; \
-	grep -o 'Install Success\|Identical to previous version\|Install Failure[^<]*\|Failure[^<"]*' out/install.html | head -1
+	grep -o '"text":"[^"]*"' out/install.html | sed 's/"text":"//; s/"$$//' | head -3; \
+	if grep -q 'Install Failure\|Failed' out/install.html; then exit 1; fi
 
 images:
 	python3 tools/make_images.py

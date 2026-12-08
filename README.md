@@ -48,7 +48,9 @@ The Timers screen looks like Recordings. The list of upcoming and in-progress re
 - change the priority,
 - **Save changes**, or **Cancel timer** (**Cancel timer & stop recording** if it is recording now; the part recorded so far is kept).
 
-Leaving the menu with unsaved changes asks whether to save them. Up/Down wrap, Rewind/Fast Fwd page, ✱ opens a menu with search and refresh, and Back returns to the home menu. **Search** (✱ → Search...) filters by title, episode, channel and description.
+Leaving the menu with unsaved changes asks whether to save them. Up/Down wrap, Rewind/Fast Fwd page, ✱ opens a menu with search, refresh and **New timer...**, and Back returns to the home menu.
+
+**New timer** records a channel between two times, without a guide entry. It asks for the channel, the date (up to two weeks ahead), the start and end times (typed as 21:00, 2100 or 9pm; an end before the start means the next day) and an optional title, which defaults to the channel name. Changing the start keeps the length. Padding and priority can be set afterwards with the timer editor. The TV guide's ✱ menu has **New timer...** too, filled in from the selected programme. **Search** (✱ → Search...) filters by title, episode, channel and description.
 
 **TV guide**
 
@@ -106,9 +108,9 @@ While scanning, the picture jumps to the scan position every two seconds (every 
 1. Turn on developer mode on the Roku: press Home 3×, Up 2×, Right, Left, Right, Left, Right, and set a password.
 2. Build and install:
    ```sh
-   make install ROKU_PASS=yourdevpassword            # ROKU_IP defaults to 192.168.1.151
+   make install ROKU_PASS=yourdevpassword            # ROKU_IP defaults to 192.168.1.150
    ```
-   Or run `make` and upload `out/tvh-recordings.zip` at `http://<roku-ip>/`.
+   This installs the app as squashfs (smaller on the Roku and quicker to start). Or run `make` and upload `out/tvh-recordings.zip` at `http://<roku-ip>/` with *Install with squashfs*.
 3. On first start, enter the server address, port (default 9981), and a username and password if your server needs a login.
 
 ## tvheadend requirements

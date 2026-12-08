@@ -10,6 +10,7 @@
     <script type="text/brightscript" uri="pkg:/components/common/listnav.brs" />
     <script type="text/brightscript" uri="pkg:/components/common/diskinfo.brs" />
     <script type="text/brightscript" uri="pkg:/components/common/timeredit.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/newtimer.brs" />
     <script type="text/brightscript" uri="pkg:/components/TimersScreen.brs" />
     <children>
         <Rectangle width="1920" height="1080" color="0x101820FF" />

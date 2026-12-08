@@ -325,6 +325,13 @@ sub gridMove(dir as integer)
     m.gridEv = i
     gridEnsureVisible()
     ev = evs[i]
+    if dir < 0 and ev.start < m.gridStart then
+        ' moving back onto a programme that began off screen: show its
+        ' start (or now, if it is on now)
+        st = halfHour(ev.start)
+        if st < minStart then st = minStart
+        m.gridStart = st
+    end if
     m.gridFocusTime = ev.start
     if m.gridFocusTime < m.gridStart then m.gridFocusTime = m.gridStart
     gridRender()
@@ -429,7 +436,7 @@ sub gridDrawBlock(blocks as object, ev as object, i as integer, focused as boole
     if focused then
         rect.color = "0x2E9BFFFF"
     else if onNow then
-        rect.color = "0x2F5E44FF"   ' on now: green
+        rect.color = "0x234532FF"   ' on now: dark green
     else if i mod 2 = 0 then
         rect.color = "0x1E2E3CFF"
     else

@@ -18,6 +18,7 @@
     <script type="text/brightscript" uri="pkg:/components/common/dialog.brs" />
     <script type="text/brightscript" uri="pkg:/components/common/listnav.brs" />
     <script type="text/brightscript" uri="pkg:/components/common/timeredit.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/newtimer.brs" />
     <script type="text/brightscript" uri="pkg:/components/EpgScreen.brs" />
     <script type="text/brightscript" uri="pkg:/components/EpgGrid.brs" />
     <children>

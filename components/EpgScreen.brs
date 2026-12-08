@@ -807,6 +807,10 @@ sub showScreenMenu()
         labels.Push("End search")
         m.screenActions.Push("endsearch")
     end if
+    if m.chanList.Count() > 0 then
+        labels.Push("New timer...")
+        m.screenActions.Push("newtimer")
+    end if
     if m.gridMode then
         labels.Push("List view")
     else
@@ -829,6 +833,18 @@ sub onScreenMenu(idx as integer)
         startSearch()
     else if a = "endsearch" then
         endSearch()
+    else if a = "newtimer" then
+        ' start from the focused programme (times and title can be changed)
+        d = {}
+        ch = liveChannel()
+        if ch <> invalid then d.channel = ch.uuid
+        ev = currentProgram()
+        if ev <> invalid and (programsFocused() or m.gridMode) then
+            d.start = ev.start
+            d.finish = ev.finish
+            d.title = ev.title
+        end if
+        openNewTimer(m.chanList, d)
     else if a = "toggleview" then
         setGridMode(not m.gridMode)
     else if a = "refresh" then
