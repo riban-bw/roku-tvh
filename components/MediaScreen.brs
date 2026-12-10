@@ -41,6 +41,11 @@ sub init()
     m.playFolder = []   ' the folder stack they were played from
     m.playingUrl = ""
     m.pendingFocus = -1
+    m.gapless = false        ' playing one joined stream from the proxy (see startStream)
+    m.gaplessBroken = false  ' the proxy failed at it: use the Roku's playlist
+    m.ownJump = false        ' the next focus change is this screen's own doing
+    m.prevFocus = -1
+    m.followSkip = false
     m.step = 30
     m.overlay = m.top.findNode("overlay")
     m.ovArt = m.top.findNode("ovArt")
@@ -103,6 +108,8 @@ sub openFolder()
     m.pendingFocus = top.focus   ' applied once that far has loaded
     m.items = []
     m.total = 0
+    m.prevFocus = -1
+    m.followSkip = false
     m.list.content = CreateObject("roSGNode", "ContentNode")
     m.message.text = "Loading..."
     m.message.visible = true
@@ -162,6 +169,7 @@ sub onPage(evt as object)
         onItemFocused()
     end if
     if m.pendingFocus > 0 and m.pendingFocus < m.items.Count() then
+        m.ownJump = true
         m.list.jumpToItem = m.pendingFocus
         m.pendingFocus = -1
     end if
@@ -245,6 +253,23 @@ sub clearDetails()
 end sub
 
 sub onItemFocused()
+    ' Rewind / Fast Fwd page the list before this screen sees them: on the
+    ' playing track they change track instead, so put the focus back
+    idx = m.list.itemFocused
+    prev = m.prevFocus
+    m.prevFocus = idx
+    own = m.ownJump = true
+    m.ownJump = false
+    if not own and prev <> invalid and prev >= 0 and prev < m.items.Count() and Abs(idx - prev) >= 2 then
+        if m.mode = "music" and isPlaying(m.items[prev]) then
+            m.ownJump = true
+            m.list.jumpToItem = prev
+            m.prevFocus = prev
+            m.followSkip = true
+            if idx > prev then skipTrack(1) else skipTrack(-1)
+            return
+        end if
+    end if
     showHeading()
     showHints()
     it = focusedItem()
@@ -374,15 +399,121 @@ sub playTracks(idx as integer)
     if m.playlist.Count() = 0 then return
     m.playFolder = copyStack(m.stack)
     m.playingUrl = m.playlist[startAt].url
-    m.audio.control = "stop"
-    m.audio.content = root
-    m.audio.contentIsPlaylist = true
-    m.audio.nextContentIndex = startAt
-    m.audio.control = "play"
+    m.playRoot = root
+    if gaplessPossible() then
+        startStream(startAt, 0)
+    else
+        startPlaylist(startAt)
+    end if
     m.nowPlaying.visible = true
     showNowPlaying()
     showHints()
 end sub
+
+' The Roku's own playlist: a short gap between tracks.
+sub startPlaylist(startAt as integer)
+    m.gapless = false
+    m.audio.control = "stop"
+    m.audio.content = m.playRoot
+    m.audio.contentIsPlaylist = true
+    m.audio.nextContentIndex = startAt
+    m.audio.control = "play"
+end sub
+
+' ---------- Gapless: the tracks as one stream from the converter proxy ----------
+' The Roku's audio player leaves a gap between playlist items, which breaks
+' albums that run on. Through the proxy the tracks are joined into one
+' FLAC stream; which track is playing follows from the position and the
+' tracks' lengths (exact, from the media server). Jumps restart the stream.
+
+function gaplessPossible() as boolean
+    if m.gaplessBroken = true or proxyBaseUrl(getConfig()) = "" then return false
+    if m.playlist.Count() < 2 then return false
+    fmt = mediaFormat(m.playlist[0].mime, m.playlist[0].url)
+    for each it in m.playlist
+        if it.secs = invalid or it.secs <= 0 then return false
+        if mediaFormat(it.mime, it.url) <> fmt then return false   ' one album, one format
+    end for
+    return true
+end function
+
+' Play from track idx, offset seconds in, to as many following tracks as
+' fit in the address (the next stream carries on from there).
+sub startStream(idx as integer, offset as float)
+    cfg = getConfig()
+    m.gapless = true
+    m.segStart = idx
+    m.segOffset = offset
+    m.cum = [0.0]
+    url = proxyBaseUrl(cfg) + "/music?start=" + Str(offset).Trim()
+    n = 0
+    total = 0.0
+    for i = idx to m.playlist.Count() - 1
+        part = "&u=" + urlEscape(m.playlist[i].url)
+        if n > 0 and Len(url) + Len(part) > 7000 then exit for
+        url = url + part
+        total = total + m.playlist[i].secs
+        m.cum.Push(total)
+        n = n + 1
+    end for
+    m.segEnd = idx + n
+    m.lastIdx = idx
+    c = CreateObject("roSGNode", "ContentNode")
+    c.url = url
+    c.title = m.playlist[idx].title
+    c.streamFormat = "flac"
+    if cfg.user <> "" then c.HttpHeaders = ["Authorization:" + basicAuthHeader(cfg)]
+    m.audio.control = "stop"
+    m.audio.contentIsPlaylist = false
+    m.audio.content = c
+    m.audio.control = "play"
+end sub
+
+function urlEscape(s as string) as string
+    ba = CreateObject("roByteArray")
+    ba.FromAsciiString(s)   ' UTF-8 bytes
+    safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
+    hex = "0123456789ABCDEF"
+    out = ""
+    for i = 0 to ba.Count() - 1
+        b = ba[i]
+        ch = Chr(b)
+        if b < 128 and Instr(1, safe, ch) > 0 then
+            out = out + ch
+        else
+            out = out + "%" + Mid(hex, (b >> 4) + 1, 1) + Mid(hex, (b and 15) + 1, 1)
+        end if
+    end for
+    return out
+end function
+
+' Index (in m.playlist) of the track playing.
+function playIndex() as integer
+    if not m.gapless then return m.audio.contentIndex
+    p = streamPos()
+    i = m.segStart
+    while i + 1 < m.segEnd and p >= m.cum[i - m.segStart + 1]
+        i = i + 1
+    end while
+    return i
+end function
+
+' Seconds since the start of the stream's first track.
+function streamPos() as float
+    p = m.audio.position
+    if p = invalid then p = 0
+    return p + m.segOffset
+end function
+
+' Seconds into the track playing.
+function trackPos() as float
+    if not m.gapless then
+        p = m.audio.position
+        if p = invalid then return 0
+        return p
+    end if
+    return streamPos() - m.cum[playIndex() - m.segStart]
+end function
 
 function copyStack(st as object) as object
     out = []
@@ -396,7 +527,7 @@ function currentTrack() as dynamic
     if m.playlist.Count() = 0 then return invalid
     st = m.audio.state
     if st = "stopped" or st = "none" or st = "finished" then return invalid
-    i = m.audio.contentIndex
+    i = playIndex()
     if i < 0 or i >= m.playlist.Count() then return invalid
     return m.playlist[i]
 end function
@@ -443,10 +574,23 @@ sub toggleMusic()
 end sub
 
 sub skipTrack(dir as integer)
-    i = m.audio.contentIndex + dir
-    if dir < 0 and m.audio.position > 5 then i = m.audio.contentIndex   ' restart this one first
+    follow = m.followSkip or focusOnPlaying()   ' the list goes with the music
+    m.followSkip = false
+    i = playIndex() + dir
+    if dir < 0 and trackPos() > 5 then i = playIndex()   ' restart this one first
     if i < 0 then i = 0
     if i >= m.playlist.Count() then return
+    if m.gapless then
+        startStream(i, 0)
+        if follow and inPlayFolder() and m.playMap[i] < m.items.Count() then
+            m.ownJump = true
+            m.list.jumpToItem = m.playMap[i]
+        end if
+        m.playingUrl = m.playlist[i].url
+        showNowPlaying()
+        refreshRows()
+        return
+    end if
     m.audio.nextContentIndex = i
     m.audio.control = "skipcontent"
     if m.audio.state = "paused" then m.audio.control = "resume"
@@ -456,12 +600,16 @@ end sub
 sub stepTrack(dir as integer)
     cur = currentTrack()
     if cur = invalid then return
-    target = Int(m.audio.position) + dir * m.step
+    target = Int(trackPos()) + dir * m.step
     dur = cur.duration
-    if dur <= 0 and m.audio.duration <> invalid then dur = Int(m.audio.duration)
+    if dur <= 0 and not m.gapless and m.audio.duration <> invalid then dur = Int(m.audio.duration)
     if target < 0 then target = 0
     if dur > 0 and target > dur - 2 then
         skipTrack(1)   ' past the end: on to the next track
+        return
+    end if
+    if m.gapless then
+        startStream(playIndex(), target)
         return
     end if
     m.audio.seek = target
@@ -472,8 +620,9 @@ sub goToPlaying()
     if m.mode <> "music" then return
     cur = currentTrack()
     if cur = invalid then return
-    idx = m.playMap[m.audio.contentIndex]
+    idx = m.playMap[playIndex()]
     if inPlayFolder() and idx < m.items.Count() then
+        m.ownJump = true
         m.list.jumpToItem = idx
         return
     end if
@@ -484,6 +633,16 @@ end sub
 
 sub onAudioState()
     st = m.audio.state
+    if st = "finished" and m.gapless and m.segEnd < m.playlist.Count() then
+        startStream(m.segEnd, 0)   ' the tracks that did not fit in the last stream
+        return
+    end if
+    if st = "error" and m.gapless and m.playlist.Count() > 0 then
+        ' the proxy could not do it: the Roku's own playlist instead
+        m.gaplessBroken = true
+        startPlaylist(playIndex())
+        return
+    end if
     if st = "finished" then
         m.playlist = []
         m.playingUrl = ""
@@ -503,8 +662,11 @@ sub onAudioIndex()
     if cur <> invalid then
         fi = focusedItem()
         if fi <> invalid and fi.url = m.playingUrl and m.playingUrl <> cur.url and inPlayFolder() then
-            idx = m.playMap[m.audio.contentIndex]
-            if idx < m.items.Count() then m.list.jumpToItem = idx
+            idx = m.playMap[playIndex()]
+            if idx < m.items.Count() then
+                m.ownJump = true
+                m.list.jumpToItem = idx
+            end if
         end if
         m.playingUrl = cur.url
     end if
@@ -513,6 +675,14 @@ sub onAudioIndex()
 end sub
 
 sub onAudioPosition()
+    if m.gapless and m.playlist.Count() > 0 then
+        i = playIndex()
+        if i <> m.lastIdx then
+            m.lastIdx = i
+            onAudioIndex()   ' the next track has begun within the stream
+            return
+        end if
+    end if
     showNowPlaying()
 end sub
 
@@ -528,7 +698,7 @@ sub showNowPlaying()
     if st = "paused" then label = "Paused"
     if st = "buffering" then label = "Loading"
     n = m.playlist.Count()
-    idx = m.audio.contentIndex
+    idx = playIndex()
     if n > 1 then label = label + "   " + Chr(183) + "   " + (idx + 1).ToStr() + " of " + n.ToStr()
     m.npState.text = label
     m.npTitle.text = cur.title
@@ -536,11 +706,9 @@ sub showNowPlaying()
     if cur.artist <> "" then who.Push(cur.artist)
     if cur.album <> "" then who.Push(cur.album)
     m.npArtist.text = who.Join("  " + Chr(183) + "  ")
-    secs = 0
-    p = m.audio.position
-    if p <> invalid then secs = Int(p)
+    secs = Int(trackPos())
     dur = cur.duration
-    if dur <= 0 and m.audio.duration <> invalid then dur = Int(m.audio.duration)
+    if dur <= 0 and not m.gapless and m.audio.duration <> invalid then dur = Int(m.audio.duration)
     f = 0
     if dur > 0 then
         f = secs / dur
@@ -728,7 +896,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if onTrack then skipTrack(dir) else listPage(m.list, dir, 7)
         return true
     else if key = "up" or key = "down" then
-        return listWrapKey(m.list, key)
+        m.ownJump = listWrapKey(m.list, key)
+        return m.ownJump
     end if
     return false
 end function

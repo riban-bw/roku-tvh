@@ -131,6 +131,11 @@ function start(req as object) as dynamic
     if not m.live and isStr(m.rec.proxyPath) then m.dvdPath = m.rec.proxyPath
     m.chapters = []
     if m.dvdPath <> "" and type(m.rec.chapters) = "roArray" then m.chapters = m.rec.chapters
+    ' DVD audio tracks ({ n, lang, format, channels }) and the one chosen (-1: the disc's)
+    m.dvdTracks = []
+    if m.dvdPath <> "" and type(m.rec.audioTracks) = "roArray" then m.dvdTracks = m.rec.audioTracks
+    m.dvdTrack = -1
+    if m.dvdPath <> "" and m.rec.audioActive <> invalid then m.dvdTrack = toInt(m.rec.audioActive)
     m.top.userStopped = false
     if m.live then m.mpegKey = "ch:" + m.channel else m.mpegKey = m.rec.uuid
     m.viaProxy = false
@@ -272,13 +277,17 @@ sub playProxy(startPos as integer)
     c = CreateObject("roSGNode", "ContentNode")
     if m.live then
         c.url = m.proxyBase + "/channel/" + m.channel
+        if m.cfg.audioMode = "stereo" then c.url = c.url + "?audio=stereo"
         c.Live = true
         m.proxyStart = 0
     else if m.dvdPath <> "" then
         c.url = m.proxyBase + m.dvdPath + "&start=" + startPos.ToStr()
+        if m.dvdTrack >= 0 then c.url = c.url + "&track=" + m.dvdTrack.ToStr()
+        if m.cfg.audioMode = "stereo" then c.url = c.url + "&audio=stereo"
         m.proxyStart = startPos
     else
         c.url = m.proxyBase + "/recording/" + m.rec.uuid + "?start=" + startPos.ToStr()
+        if m.cfg.audioMode = "stereo" then c.url = c.url + "&audio=stereo"
         m.proxyStart = startPos
     end if
     c.title = m.rec.title
@@ -588,11 +597,12 @@ sub buildControls()
             { id: "guide", icon: "guide", label: "TV guide (picture in picture)" }
             { id: "channels", icon: "channels", label: "Channel list (picture in picture)" }
             { id: "stop", icon: "stop", label: "Stop" }
+            { id: "audio", icon: "audio", label: "Audio" }
             { id: "info", icon: "info", label: "Programme info" }
             { id: "media", icon: "media", label: "Media info" }
             { id: "size", icon: "size", label: "Picture size" }
         ]
-        m.ctlDefault = 5   ' Programme info
+        m.ctlDefault = 6   ' Programme info
     else
         m.ctlDefs = [
             { id: "stepback", icon: "stepback", label: "Back " + m.skipFwd.ToStr() + " s" }
@@ -601,6 +611,7 @@ sub buildControls()
             { id: "ffwd", icon: "ffwd", label: "Fast forward" }
             { id: "stepfwd", icon: "stepfwd", label: "Forward " + m.skipFwd.ToStr() + " s" }
             { id: "stop", icon: "stop", label: "Stop" }
+            { id: "audio", icon: "audio", label: "Audio" }
             { id: "info", icon: "info", label: "Recording info" }
             { id: "media", icon: "media", label: "Media info" }
             { id: "size", icon: "size", label: "Picture size" }
@@ -733,6 +744,9 @@ sub runControl(id as string)
     else if id = "guide" or id = "channels" then
         hideOsd()
         if id = "guide" then m.top.pipRequest = "grid" else m.top.pipRequest = "list"
+        return
+    else if id = "audio" then
+        showAudio()
         return
     else if id = "info" then
         showInfo()
@@ -975,6 +989,127 @@ sub showInfo()
 end sub
 
 ' File details from tvheadend plus what the Roku reports about the stream.
+' ---------- Audio ----------
+
+' The sound mode (through the converter: as broadcast / on the disc, or
+' stereo AAC) and the audio track (a DVD's, or the Roku's own list for
+' videos that play direct).
+sub showAudio()
+    m.audioOpts = []
+    labels = []
+    lines = []
+    if m.dvdPath <> "" and m.dvdTracks.Count() > 1 then
+        for each t in m.dvdTracks
+            l = trackName(toStr(t.lang), toStr(t.format), toInt(t.channels))
+            if toInt(t.n) = m.dvdTrack then l = l + "   (on)"
+            labels.Push(l)
+            m.audioOpts.Push({ kind: "dvd", n: toInt(t.n) })
+        end for
+    else if not m.viaProxy then
+        tracks = m.video.availableAudioTracks
+        if type(tracks) = "roArray" and tracks.Count() > 1 then
+            for each t in tracks
+                n = toStr(t.Language)
+                if toStr(t.Name) <> "" then n = n + " " + toStr(t.Name)
+                if toStr(t.Format) <> "" then n = n + " (" + toStr(t.Format) + ")"
+                n = n.Trim()
+                if toStr(t.Track) = toStr(m.video.currentAudioTrack) then n = n + "   (on)"
+                labels.Push(n)
+                m.audioOpts.Push({ kind: "roku", track: toStr(t.Track) })
+            end for
+        end if
+    end if
+    if m.viaProxy then
+        modes = [
+            { v: "original", label: "Original" + originalCodec() }
+            { v: "stereo", label: "Stereo" }
+        ]
+        for each md in modes
+            l = md.label
+            if m.cfg.audioMode = md.v then l = l + "   (on)"
+            labels.Push(l)
+            m.audioOpts.Push({ kind: "mode", v: md.v })
+        end for
+        lines.Push("Original passes the sound on as it is (surround needs the Roku's Settings > Audio to allow it). Stereo is converted on the server.")
+    else
+        lines.Push("This video plays direct from the server, so surround or stereo follows the Roku's own Settings > Audio.")
+    end if
+    if labels.Count() = 0 then
+        showDialog("Audio", lines, ["Back"], onAudioClosed)
+        return
+    end if
+    m.resumeAfterInfo = false
+    labels.Push("Back")
+    m.audioOpts.Push({ kind: "back" })
+    showDialog("Audio", lines, labels, onAudioChosen, 0)
+end sub
+
+' " (AC-3)": the original sound's codec, when known.
+function originalCodec() as string
+    f = ""
+    if m.dvdPath <> "" then
+        for each t in m.dvdTracks
+            if toInt(t.n) = m.dvdTrack then f = toStr(t.format)
+        end for
+    else if m.cfg.audioMode <> "stereo" then
+        f = toStr(m.video.audioFormat)
+    end if
+    f = LCase(f)
+    names = { ac3: "AC-3", eac3: "E-AC-3", aac: "AAC", aac_adts: "AAC", mp2: "MP2", mpeg: "MP2", mp3: "MP3", lpcm: "PCM", dts: "DTS" }
+    if f = "" or f = "none" then return ""
+    if names[f] <> invalid then return " (" + names[f] + ")"
+    return " (" + UCase(f) + ")"
+end function
+
+function trackName(lang as string, format as string, channels as integer) as string
+    names = { en: "English", fr: "French", de: "German", es: "Spanish", it: "Italian", nl: "Dutch", pt: "Portuguese", sv: "Swedish", da: "Danish", no: "Norwegian", fi: "Finnish", pl: "Polish", ru: "Russian", ja: "Japanese", zh: "Chinese", ko: "Korean", el: "Greek", tr: "Turkish", cs: "Czech", hu: "Hungarian", he: "Hebrew", ar: "Arabic", hi: "Hindi" }
+    n = lang
+    if names[LCase(lang)] <> invalid then n = names[LCase(lang)]
+    if n = "" then n = "Unknown language"
+    f = UCase(format)
+    if format = "ac3" then f = "AC-3"
+    if format = "mp2" then f = "MP2"
+    if format = "lpcm" then f = "PCM"
+    out = n + "  " + f
+    if channels = 6 then
+        out = out + " 5.1"
+    else if channels = 2 then
+        out = out + " 2.0"
+    else if channels = 1 then
+        out = out + " mono"
+    else if channels > 0 then
+        out = out + " " + channels.ToStr() + " ch"
+    end if
+    return out
+end function
+
+sub onAudioChosen(idx as integer)
+    if idx < 0 or idx >= m.audioOpts.Count() then
+        onAudioClosed(idx)
+        return
+    end if
+    o = m.audioOpts[idx]
+    if o.kind = "dvd" then
+        if o.n <> m.dvdTrack then
+            m.dvdTrack = o.n
+            reloadAt(m.position)
+        end if
+    else if o.kind = "roku" then
+        m.video.audioTrack = o.track
+    else if o.kind = "mode" then
+        if o.v <> m.cfg.audioMode then
+            setConfigValue("audioMode", o.v)
+            m.cfg.audioMode = o.v
+            if m.live then reloadAt(0) else reloadAt(m.position)
+        end if
+    end if
+    showOsd()
+end sub
+
+sub onAudioClosed(idx as integer)
+    showOsd()   ' back to the control bar
+end sub
+
 sub showMediaInfo()
     m.resumeAfterInfo = false   ' info is shown over the playing video
     lines = []

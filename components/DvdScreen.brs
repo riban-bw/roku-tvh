@@ -258,6 +258,8 @@ sub playTitle(p as object)
         streamFormat: "ts"
         proxyPath: "/dvd/play?title=" + t.ToStr()
         chapters: p.chapters
+        audioTracks: p.audio
+        audioActive: p.audio_active
     }
     m.top.playRequest = { rec: rec, start: toInt(p.pos) }
 end sub

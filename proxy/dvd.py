@@ -292,7 +292,7 @@ class Dvd:
         self.still_infinite = False
         self.pending_block = None  # a title's first block, read while looking for a menu
         self.spu_stream = 0        # the menu's subpicture stream (physical)
-        self.crops = {}            # (disc, title) -> ffmpeg crop filter or ""
+        self.pictures = {}         # (disc, title) -> {"crop": filter or "", "progressive": bool}
         self.tmp = tempfile.mkdtemp(prefix="tvh-dvd-")
         atexit.register(self.cleanup)
 
@@ -373,6 +373,7 @@ class Dvd:
             self.disc = name.value.decode("latin-1").strip()
         self.nav = nav
         self.state = "pending"
+        self.auto_menu = True   # see menu_first
         self.error = ""
         self.clut = None
         self.menu = None
@@ -479,16 +480,48 @@ class Dvd:
         wide = L.dvdnav_get_video_aspect(self.nav) == 3
         return w.value, h.value, wide
 
-    def audio(self):
-        """(PS stream id, codec name) of the active audio track, or (None, None)."""
+    def audio_tracks(self):
+        """The title's audio tracks: [{"n": logical number, "lang": "en",
+        "format": "ac3", "channels": 6}], and the logical number playing."""
         L = lib()
+        tracks = []
+        names = {0: "ac3", 2: "mp2", 3: "mp2", 4: "lpcm", 6: "dts", 7: "sdds"}
+        phys_of = {}
+        for phys in range(8):
+            logical = L.dvdnav_get_audio_logical_stream(self.nav, phys)
+            if logical >= 0 and logical not in phys_of:
+                phys_of[logical] = phys
+        for n in sorted(phys_of):
+            fmt = L.dvdnav_audio_stream_format(self.nav, n)
+            if fmt == 0xFFFF:
+                continue
+            code = L.dvdnav_audio_stream_to_lang(self.nav, n)
+            lang = "" if code in (0, 0xFFFF) else (chr(code >> 8) + chr(code & 0xFF)).strip("\x00 ")
+            ch = L.dvdnav_audio_stream_channels(self.nav, n)
+            tracks.append({"n": n, "lang": lang, "format": names.get(fmt, "?"),
+                           "channels": 0 if ch == 0xFFFF else ch, "phys": phys_of[n]})
+        active = -1
+        phys = L.dvdnav_get_active_audio_stream(self.nav)
+        if phys >= 0:
+            active = L.dvdnav_get_audio_logical_stream(self.nav, phys)
+        return tracks, active
+
+    def audio(self, track=-1):
+        """(PS stream id, codec name) of audio track `track` (logical number;
+        -1: the one the disc chose), or (None, None)."""
+        L = lib()
+        tracks, active = self.audio_tracks()
+        if track < 0:
+            track = active
+        for t in tracks:
+            if t["n"] == track:
+                fmt = L.dvdnav_audio_stream_format(self.nav, t["n"])
+                base, codec = AUDIO_IDS.get(fmt, (0x80, "ac3"))
+                return base + t["phys"], codec
         phys = L.dvdnav_get_active_audio_stream(self.nav)
         if phys < 0:
             return None, None
-        logical = L.dvdnav_get_audio_logical_stream(self.nav, phys)
-        fmt = L.dvdnav_audio_stream_format(self.nav, logical if logical >= 0 else phys)
-        base, codec = AUDIO_IDS.get(fmt, (0x80, "ac3"))
-        return base + phys, codec
+        return 0x80 + phys, "ac3"
 
     # ---------- moving through menus ----------
 
@@ -595,11 +628,35 @@ class Dvd:
                 if self.state == "pending":
                     self.gen += 1
                     self.advance()
+                    self.menu_first()
             except DvdError as ex:
                 self.fail(str(ex))
                 st.update(state="error", error=self.error)
                 return st
             return self.describe(st)
+
+    def menu_first(self):
+        """Some discs go from their intro straight into the film (a DVD
+        player shows the menu only when asked). When a freshly started disc
+        reaches its main feature without the user choosing it, go to the
+        disc's menu instead - once; any key turns this off."""
+        if self.state == "menu":
+            self.auto_menu = False
+        if self.state != "play" or not getattr(self, "auto_menu", False):
+            return
+        t, _ = self.title_info()
+        dur, _ = self.chapters(t)
+        longest = max([x["duration"] for x in self.titles()] or [0])
+        if dur < 600 or dur < longest * 0.5:
+            return   # an intro or a warning: let it play
+        self.auto_menu = False
+        L = lib()
+        for which in (MENU_ROOT, MENU_TITLE):
+            if L.dvdnav_menu_call(self.nav, which) == OK:
+                log.info("title %d started by itself: showing the disc's menu", t)
+                self.state = "pending"
+                self.advance()
+                return
 
     def describe(self, st):
         st["disc"] = self.disc
@@ -614,7 +671,9 @@ class Dvd:
         elif self.state == "play":
             t, chap = self.title_info()
             dur, starts = self.chapters(t)
+            tracks, active = self.audio_tracks()
             st["play"] = {"title": t, "chapter": chap, "pos": int(self.current_time()),
+                          "audio": [dict(a) for a in tracks], "audio_active": active,
                           "duration": int(dur), "chapters": [int(s) for s in starts]}
         return st
 
@@ -628,6 +687,7 @@ class Dvd:
                 self.ensure_open()
                 if self.state == "pending":
                     self.advance()
+                self.auto_menu = False   # the user is choosing
                 self.gen += 1
                 before = self.program()
                 pci = L.dvdnav_get_current_nav_pci(self.nav)
@@ -675,54 +735,81 @@ class Dvd:
 
     # ---------- playing a title ----------
 
-    def detect_crop(self, title, duration):
-        """Black bars recorded in the picture (a wide film letterboxed in a
-        4:3 frame shows with borders on all four sides): an ffmpeg crop that
-        removes them, or "". Samples three points of the title, once per
-        title; moves the VM, so the caller positions it afterwards."""
+    def detect_picture(self, title, duration):
+        """What the title's picture needs, from three samples of it (once per
+        title; moves the VM, so the caller positions it afterwards):
+          crop         black bars recorded in the picture (a wide film
+                       letterboxed in a 4:3 frame shows with borders on all
+                       four sides): an ffmpeg crop that removes them, or ""
+          progressive  film stored as whole frames but flagged interlaced
+                       (usual on PAL discs): deinterlacing it only blurs and
+                       shimmers, so it is left alone"""
         key = (self.disc, title)
-        if key in self.crops:
-            return self.crops[key]
+        if key in self.pictures:
+            return self.pictures[key]
         L = lib()
-        data = bytearray()
+        samples = []
         for frac in (0.3, 0.5, 0.7):
             if L.dvdnav_time_search(self.nav, int(duration * frac * 90000)) != OK:
                 continue
-            part = 0
-            while part < (2 << 20):
+            data = bytearray()
+            while len(data) < (3 << 20):
                 ev, block = self.next_block()
                 if block:
                     data += block
-                    part += len(block)
                 elif ev == STILL_FRAME:
                     L.dvdnav_still_skip(self.nav)
                 elif ev == WAIT:
                     L.dvdnav_wait_skip(self.nav)
                 elif ev == STOP or (ev == CELL_CHANGE and not self.in_title()):
                     break
+            if data:
+                path = os.path.join(self.tmp, "sample%d.vob" % len(samples))
+                with open(path, "wb") as f:
+                    f.write(data)
+                samples.append(path)
+
+        def ffmpeg_log(path, vf):
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-f", "mpeg", "-i", path,
+                                "-map", "0:v:0", "-vf", vf, "-f", "null", "-"],
+                               capture_output=True, timeout=120)
+            return r.stderr.decode("utf-8", "replace")
+
         crop = ""
         w, h, _ = self.video_shape()
-        if data:
-            src = os.path.join(self.tmp, "sample.vob")
-            with open(src, "wb") as f:
-                f.write(data)
-            r = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-f", "mpeg", "-i", src,
-                                "-map", "0:v:0", "-vf", "cropdetect=limit=24:round=2:reset=0",
-                                "-f", "null", "-"], capture_output=True, timeout=120)
-            found = re.findall(r"y1:(\d+) y2:(\d+)", r.stderr.decode("utf-8", "replace"))
+        # black bars: the largest picture seen in any sample
+        top, bottom = h, -1
+        for path in samples:
+            found = re.findall(r"y1:(\d+) y2:(\d+)", ffmpeg_log(path, "cropdetect=limit=24:round=2:reset=0"))
             if found:
-                y1, y2 = int(found[-1][0]), int(found[-1][1])
-                # whole picture lines, a multiple of 16 high, starting on
-                # an even line so the fields stay in order
-                ch = (y2 - y1 + 1) // 16 * 16
-                y = (y1 + (y2 - y1 + 1 - ch) // 2) // 2 * 2
-                if 0 < ch < h * 0.92 and ch >= h // 3:
-                    crop = "crop=%d:%d:0:%d" % (w, ch, y)
-        log.info("title %d of %r: %s", title, self.disc, crop or "no black bars")
-        self.crops[key] = crop
-        return crop
+                top = min(top, int(found[-1][0]))
+                bottom = max(bottom, int(found[-1][1]))
+        if bottom > top:
+            # whole picture lines, a multiple of 16 high, starting on an even
+            # line so the fields stay in order
+            ch = (bottom - top + 1) // 16 * 16
+            y = (top + (bottom - top + 1 - ch) // 2) // 2 * 2
+            if 0 < ch < h * 0.92 and ch >= h // 3:
+                crop = "crop=%d:%d:0:%d" % (w, ch, y)
+        # interlacing, judged inside the bars, each sample on its own (where
+        # samples join the frames do not follow on and look interlaced)
+        inter = prog = 0
+        for path in samples:
+            # single-frame verdicts: the multi-frame ones carry a few
+            # interlaced-looking frames (after a jump) on to many more
+            m = re.search(r"Single frame detection: TFF:\s*(\d+)\s*BFF:\s*(\d+)\s*Progressive:\s*(\d+)",
+                          ffmpeg_log(path, (crop + "," if crop else "") + "idet"))
+            if m:
+                inter += int(m.group(1)) + int(m.group(2))
+                prog += int(m.group(3))
+        progressive = prog >= 20 and inter * 4 <= prog
+        log.info("title %d: idet %d progressive, %d interlaced frames", title, prog, inter)
+        log.info("title %d of %r: %s, %s", title, self.disc, crop or "no black bars",
+                 "progressive" if progressive else "interlaced")
+        self.pictures[key] = {"crop": crop, "progressive": progressive}
+        return self.pictures[key]
 
-    def prepare_stream(self, title, start):
+    def prepare_stream(self, title, start, track=-1):
         """Position the VM for streaming title at start seconds. Returns
         (generation, info for ffmpeg) or raises DvdError."""
         L = lib()
@@ -739,14 +826,14 @@ class Dvd:
                 self.pending_block = None
                 if start < 1:
                     start = -1   # from the title's start: no search
-            crop = ""
+            picture = {"crop": "", "progressive": False}
             duration, _ = self.chapters(title)
             if duration >= 300:   # not for short pieces (warnings, trailers)
-                if (self.disc, title) not in self.crops:
+                if (self.disc, title) not in self.pictures:
                     here = start if start >= 0 else -1
                     if here < 0 and self.pending_block is None:
                         here = self.current_time()
-                    crop = self.detect_crop(title, duration)
+                    picture = self.detect_picture(title, duration)
                     # back to where playback starts
                     self.pending_block = None
                     if here < 1:
@@ -756,7 +843,7 @@ class Dvd:
                         start = here
                         L.dvdnav_time_search(self.nav, int(here * 90000))
                 else:
-                    crop = self.crops[(self.disc, title)]
+                    picture = self.pictures[(self.disc, title)]
             if start >= 0 and abs(start - self.current_time()) > 2:
                 if L.dvdnav_time_search(self.nav, int(start * 90000)) != OK:
                     log.info("time search to %ss failed", start)
@@ -767,9 +854,10 @@ class Dvd:
             sar_n, sar_d = dar[0] * h, dar[1] * w
             from math import gcd
             g = gcd(sar_n, sar_d)
-            aid, acodec = self.audio()
+            aid, acodec = self.audio(track)
             info = {"codec": "mpeg2video", "sar": "%d/%d" % (sar_n // g, sar_d // g),
-                    "audio_id": aid, "audio_codec": acodec, "crop": crop}
+                    "audio_id": aid, "audio_codec": acodec, "crop": picture["crop"],
+                    "progressive": picture["progressive"]}
             return self.gen, info
 
     def feed(self, gen, pipe, stop):

@@ -39,6 +39,7 @@ function configDefaults() as object
         tmdbKey: ""          ' themoviedb.org API key, for recording pictures
         diskWarn: "50GB"     ' disk bar turns red below this much free space
         dlnaServer: ""       ' DLNA media server (description URL or host:port) for Video and Music
+        audioMode: "original" ' sound through the converter: "original" (as broadcast / on the disc) or "stereo"
     }
 end function
 
@@ -46,7 +47,7 @@ end function
 ' instead gives the names in lower case, and registry keys are case-sensitive,
 ' so settings such as skipBack were saved but never read back.)
 function configKeys() as object
-    return ["host", "port", "user", "pass", "skipBack", "skipFwd", "liveProfile", "sortIgnore", "mpeg2Proxy", "resumeShared", "tmdbKey", "diskWarn", "dlnaServer"]
+    return ["host", "port", "user", "pass", "skipBack", "skipFwd", "liveProfile", "sortIgnore", "mpeg2Proxy", "resumeShared", "tmdbKey", "diskWarn", "dlnaServer", "audioMode"]
 end function
 
 function getConfig() as object

@@ -105,6 +105,13 @@ def ctl_icons(size=56):
     # channel up / down: chevron-style triangles
     im, d = new(); d.polygon([(c, 3.5 * u), (13 * u, 11.5 * u), (3 * u, 11.5 * u)], fill=W); save(im, "chup")
     im, d = new(); d.polygon([(c, 12.5 * u), (13 * u, 4.5 * u), (3 * u, 4.5 * u)], fill=W); save(im, "chdown")
+    # audio: a speaker with sound waves
+    im, d = new()
+    d.rectangle([1.5 * u, 6 * u, 4.5 * u, 10 * u], fill=W)
+    d.polygon([(4.5 * u, 6 * u), (8.5 * u, 2.5 * u), (8.5 * u, 13.5 * u), (4.5 * u, 10 * u)], fill=W)
+    d.arc([7 * u, 5 * u, 12 * u, 11 * u], -55, 55, fill=W, width=int(1.1 * u))
+    d.arc([7 * u, 2 * u, 15 * u, 14 * u], -55, 55, fill=W, width=int(1.1 * u))
+    save(im, "audio")
 
 os.makedirs(OUT, exist_ok=True)
 spinner(48, "spinner.png")

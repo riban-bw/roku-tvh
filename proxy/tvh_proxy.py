@@ -7,14 +7,17 @@ H.264 + AAC on the fly, using the Raspberry Pi 4's hardware H.264 encoder
 (h264_v4l2m2m) and falling back to software (libx264) if that fails.
 Recordings are read straight from disk; live channels come from tvheadend.
 
-    GET /recording/<dvr uuid>?start=<seconds>
-    GET /channel/<channel uuid>
+    GET /recording/<dvr uuid>?start=<seconds>[&audio=stereo]
+    GET /channel/<channel uuid>[?audio=stereo]
     GET /info/recording/<dvr uuid>    {"codec": "mpeg2video"} etc.
     GET /info/channel/<channel uuid>
     GET /health
+    GET /music?start=<seconds>&u=<url>&u=<url>...
+                                      the tracks as one gapless FLAC stream
     GET /dvd/status                   the DVD drive, menu or title (see dvd.py)
     GET /dvd/key?k=up|down|left|right|ok|menu|title|resume|restart|title:T[:C]
-    GET /dvd/play?title=<n>&start=<seconds>   the title, converted to H.264
+    GET /dvd/play?title=<n>&start=<seconds>[&track=<n>][&audio=stereo]
+                                      the title, converted to H.264
     GET /dvd/image/<token>.jpg        a menu picture (no login: the token is random)
     GET /dvd/eject
 
@@ -36,6 +39,7 @@ import os
 import re
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
@@ -280,7 +284,12 @@ def ffmpeg_cmd(source, info, start=0, live=False, software=False):
     else:
         # deinterlace only interlaced frames (bwdif is the cheapest good one
         # on the Pi); keep the size and mark the shape, or scale if asked
-        vf = "bwdif=mode=send_frame:parity=auto:deint=interlaced"
+        # one picture per field (50/s) keeps broadcast motion smooth;
+        # --single-rate halves that, for a busier Pi
+        rate = "send_frame" if ARGS.single_rate else "send_field"
+        vf = "bwdif=mode=%s:parity=auto:deint=interlaced" % rate
+        if info.get("progressive"):
+            vf = "null"   # film flagged interlaced: leave the frames whole
         if info.get("crop"):
             vf = info["crop"] + "," + vf   # a DVD's recorded black bars
         if ARGS.scale:
@@ -288,15 +297,18 @@ def ffmpeg_cmd(source, info, start=0, live=False, software=False):
         cmd += ["-vf", vf + ",format=yuv420p"]
         if software:
             cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "film",
-                    "-crf", "22", "-maxrate", "4M", "-bufsize", "8M"]
+                    "-crf", "21", "-maxrate", "6M", "-bufsize", "12M"]
         else:
-            cmd += ["-c:v", "h264_v4l2m2m", "-b:v", ARGS.bitrate, "-g", "50"]
+            # The Pi's encoder ignores the bitrate (giving about 2 Mbit/s,
+            # soft on an HD TV) unless it is also given quantizer limits
+            br = ARGS.dvd_bitrate if from_dvd else ARGS.bitrate
+            cmd += ["-c:v", "h264_v4l2m2m", "-b:v", br, "-qmin", "10", "-qmax", "40", "-g", "50"]
         if not ARGS.scale:
             # the hardware encoder writes square pixels; set the real shape
             cmd += ["-bsf:v", "h264_metadata=sample_aspect_ratio=" + (info.get("sar") or "16/11")]
     # the Roku plays the broadcast audio (MP2, AAC, AC-3) as it is; a DVD's
-    # DTS or LPCM becomes stereo AAC
-    if from_dvd and info.get("audio_codec") not in ("ac3", "mp2", None):
+    # DTS or LPCM, or anything when the app asks for stereo, becomes stereo AAC
+    if info.get("stereo") or (from_dvd and info.get("audio_codec") not in ("ac3", "mp2", None)):
         cmd += ["-c:a", "aac", "-ac", "2", "-b:a", "192k"]
     else:
         cmd += ["-c:a", "copy"]
@@ -426,6 +438,11 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["health"]:
                 self.send_text(200, "ok")
                 return
+            if parts == ["music"]:
+                if self.credentials() is None:
+                    return
+                self.music(query)
+                return
             if parts and parts[0] == "dvd":
                 self.dvd_request(parts[1:], query)
                 return
@@ -451,6 +468,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_text(404, "recording file not found")
                     return
                 info = file_info(path)
+                if query.get("audio", [""])[0] == "stereo":
+                    info = dict(info, stereo=True)
                 if info_req:
                     self.send_json(info)
                     return
@@ -467,6 +486,8 @@ class Handler(BaseHTTPRequestHandler):
                 info = channel_info(opener, parts[1], url)
                 if not info:
                     info = {"codec": "mpeg2video"}   # could not probe: assume MPEG-2
+                if query.get("audio", [""])[0] == "stereo":
+                    info = dict(info, stereo=True)
                 self.stream(url, info, live=True, label="channel " + parts[1])
         except (urllib.error.URLError, ValueError, OSError) as ex:
             log.warning("request %s failed: %s", self.path, ex)
@@ -474,6 +495,73 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_text(502, "tvheadend request failed: %s" % ex)
             except OSError:
                 pass
+
+    def music(self, query):
+        """Tracks from the media server as one continuous FLAC stream: the
+        Roku's audio player leaves a gap between the items of a playlist,
+        which breaks albums meant to run on (live albums, classical...)."""
+        urls = [u for u in query.get("u", []) if re.match(r"^https?://", u)]
+        if not urls:
+            self.send_text(400, "no tracks")
+            return
+        try:
+            start = max(0.0, float(query.get("start", ["0"])[0]))
+        except ValueError:
+            start = 0.0
+        # the whole stream takes the first track's sample rate and channels
+        rate, channels = 44100, 2
+        try:
+            out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                                  "-show_entries", "stream=sample_rate,channels", "-of", "json", urls[0]],
+                                 capture_output=True, text=True, timeout=15).stdout
+            st = json.loads(out or "{}").get("streams", [{}])[0]
+            rate = int(st.get("sample_rate", rate))
+            channels = int(st.get("channels", channels))
+        except (subprocess.TimeoutExpired, ValueError, IndexError):
+            pass
+        lines = ["ffconcat version 1.0"]
+        for i, u in enumerate(urls):
+            lines.append("file '%s'" % u.replace("'", "'\\''"))
+            if i == 0 and start > 0:
+                lines.append("inpoint %.3f" % start)
+        fd, listfile = tempfile.mkstemp(prefix="tvh-music-", suffix=".txt")
+        with os.fdopen(fd, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
+               "-protocol_whitelist", "file,http,https,tcp,tls", "-f", "concat", "-safe", "0",
+               "-i", listfile, "-map", "0:a:0", "-af", "aresample=%d" % rate, "-ac", str(channels),
+               "-c:a", "flac", "-compression_level", "0", "-f", "flac", "pipe:1"]
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/flac")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        if self.command == "HEAD":
+            os.unlink(listfile)
+            return
+        log.info("music: %d tracks from %.0fs", len(urls), start)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        gone = threading.Event()
+        threading.Thread(target=watch_client, args=(self.connection, proc, gone), daemon=True).start()
+        try:
+            while True:
+                chunk = proc.stdout.read(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            proc.kill()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                reap(proc)
+            err = proc.stderr.read().decode("utf-8", "replace").strip()
+            if err and not gone.is_set():
+                log.info("music ffmpeg: %s", err[-300:])
+            os.unlink(listfile)
 
     def dvd_request(self, parts, query):
         if len(parts) == 2 and parts[0] == "image" and parts[1].endswith(".jpg"):
@@ -507,7 +595,8 @@ class Handler(BaseHTTPRequestHandler):
             elif parts == ["play"]:
                 title = int(arg("title", "0"))
                 start = max(0.0, float(arg("start", "0")))
-                gen, info = DVD.prepare_stream(title, start)
+                gen, info = DVD.prepare_stream(title, start, int(arg("track", "-1")))
+                info["stereo"] = arg("audio") == "stereo"
                 self.stream("-", info, start=start, label="DVD title %d" % title,
                             dvd_feed=(gen, title, start))
             else:
@@ -613,7 +702,10 @@ def main():
     p.add_argument("--port", type=int, default=9983)
     p.add_argument("--bind", default="0.0.0.0")
     p.add_argument("--tvh", default="http://127.0.0.1:9981", help="tvheadend web address")
-    p.add_argument("--bitrate", default="3M", help="H.264 bitrate for converted video")
+    p.add_argument("--bitrate", default="5M", help="H.264 bitrate for converted TV (default 5M)")
+    p.add_argument("--dvd-bitrate", default="6M", help="H.264 bitrate for DVDs (default 6M)")
+    p.add_argument("--single-rate", action="store_true",
+                   help="deinterlace to 25 pictures/s instead of 50 (less work for the Pi, less smooth)")
     p.add_argument("--lead", type=float, default=20,
                    help="seconds of a recording to convert ahead of playback (default 20)")
     p.add_argument("--dvd", default="/dev/sr0", help="DVD drive (or a VIDEO_TS folder / .iso)")

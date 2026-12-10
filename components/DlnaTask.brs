@@ -231,7 +231,7 @@ end function
 function mapObject(e as object, control as string) as dynamic
     tag = localName(e.GetName())
     a = e.GetAttributes()
-    it = { id: toStr(a.id), title: childText(e, "title"), count: 0, url: "", mime: "", duration: 0, size: 0, artist: "", album: "", art: "", date: "", track: 0, resolution: "" }
+    it = { id: toStr(a.id), title: childText(e, "title"), count: 0, url: "", mime: "", duration: 0, secs: 0.0, size: 0, artist: "", album: "", art: "", date: "", track: 0, resolution: "" }
     cls = LCase(childText(e, "class"))
     if tag = "container" then
         it.kind = "folder"
@@ -265,6 +265,7 @@ function mapObject(e as object, control as string) as dynamic
                 pi = toStr(ra.protocolInfo).Split(":")
                 if pi.Count() >= 3 then it.mime = LCase(pi[2])
                 it.duration = hmsSeconds(toStr(ra.duration))
+                it.secs = hmsFloat(toStr(ra.duration))   ' exact, for gapless music
                 it.size = toNum(ra.size)
                 it.resolution = toStr(ra.resolution)
             end if
@@ -274,6 +275,15 @@ function mapObject(e as object, control as string) as dynamic
 end function
 
 ' "1:02:03.500" -> 3723
+function hmsFloat(s as string) as float
+    if s = "" then return 0
+    total = 0.0
+    for each p in s.Split(":")
+        total = total * 60 + Val(p)
+    end for
+    return total
+end function
+
 function hmsSeconds(s as string) as integer
     if s = "" then return 0
     parts = s.Split(":")
