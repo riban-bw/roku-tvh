@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A DVD in the drive on the proxy's computer. Menus are shown as pictures
+     with the selected button outlined; the arrows and OK work the menu,
+     titles play in the player. activate({ fromPlayer, userStopped }) -->
+<component name="DvdScreen" extends="Group">
+    <interface>
+        <function name="activate" />
+        <!-- a title to play: { rec, start } as for the player -->
+        <field id="playRequest" type="assocarray" alwaysNotify="true" />
+        <field id="exitRequest" type="boolean" alwaysNotify="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/common/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common/dialog.brs" />
+    <script type="text/brightscript" uri="pkg:/components/DvdScreen.brs" />
+    <children>
+        <Rectangle width="1920" height="1080" color="0x000000FF" />
+        <Poster id="picture" width="1920" height="1080" loadDisplayMode="scaleToFill" />
+        <!-- outline of the selected button -->
+        <Group id="hl" visible="false">
+            <Rectangle id="hlFill" color="0x2E9BFF30" />
+            <Rectangle id="hlT" color="0x2E9BFFFF" />
+            <Rectangle id="hlB" color="0x2E9BFFFF" />
+            <Rectangle id="hlL" color="0x2E9BFFFF" />
+            <Rectangle id="hlR" color="0x2E9BFFFF" />
+        </Group>
+
+        <!-- no disc, errors, the end of the disc -->
+        <Group id="panel" visible="false">
+            <Rectangle width="1920" height="1080" color="0x101820FF" />
+            <Poster translation="[860,250]" width="200" height="200" opacity="0.3" uri="pkg:/images/home_dvd.png" />
+            <Label id="panelTitle" translation="[160,500]" width="1600" horizAlign="center" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+            <Label id="panelText" translation="[260,580]" width="1400" horizAlign="center" wrap="true" font="font:MediumSystemFont" color="0xA8B3BFFF" />
+        </Group>
+
+        <Group id="loading" translation="[760,500]" visible="false">
+            <Rectangle width="400" height="80" color="0x000000C0" />
+            <Label id="loadingText" width="400" height="80" horizAlign="center" vertAlign="center" text="Reading the disc..." font="font:MediumSystemFont" />
+        </Group>
+
+        <Group id="hintBar">
+            <Rectangle translation="[0,980]" width="1920" height="100" color="0x000000A8" />
+            <Label id="hint" translation="[90,1010]" width="1740" font="font:SmallestSystemFont" color="0xC8D0D8FF" />
+        </Group>
+
+        <Timer id="pollTimer" duration="3" repeat="false" />
+        <Timer id="hintTimer" duration="6" repeat="false" />
+        <Timer id="loadingTimer" duration="0.4" repeat="false" />
+    </children>
+</component>

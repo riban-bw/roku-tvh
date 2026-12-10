@@ -20,7 +20,7 @@
         <Rectangle width="1920" height="1080" color="0x101820FF" />
         <Label id="header" translation="[90,50]" width="1040" text="Recordings" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
         <BusySpinner id="busy" visible="false" spinInterval="1" />
-        <Label id="count" translation="[1170,62]" width="660" horizAlign="right" font="font:SmallSystemFont" color="0xA8B3BFFF" />
+        <Label id="count" translation="[1170,100]" width="660" horizAlign="right" font="font:SmallSystemFont" color="0xA8B3BFFF" />
 
         <!-- scroll bar: track spans the list's height (7 rows x 110 + 6 x 10) -->
         <Group id="scrollBar" translation="[1115,140]" visible="false">

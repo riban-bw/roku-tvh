@@ -172,6 +172,13 @@ def home_icons(size=200):
     d.rectangle([12.3 * u, 2 * u, 13.2 * u, 10.2 * u], fill=W)
     d.polygon([(5.3 * u, 3.6 * u), (13.2 * u, 2 * u), (13.2 * u, 4.4 * u), (5.3 * u, 6 * u)], fill=W)
     save(im, "music")
+    # DVD: a disc with its centre hole and a reflection
+    im, d = new()
+    d.ellipse([1.5 * u, 1.5 * u, 14.5 * u, 14.5 * u], outline=W, width=lw)
+    d.ellipse([6 * u, 6 * u, 10 * u, 10 * u], outline=W, width=lw)
+    d.arc([3.6 * u, 3.6 * u, 12.4 * u, 12.4 * u], 200, 250, fill=W, width=int(0.7 * u))
+    d.arc([3.6 * u, 3.6 * u, 12.4 * u, 12.4 * u], 20, 70, fill=W, width=int(0.7 * u))
+    save(im, "dvd")
 
 def rec_dot(size=20):
     """Red dot marking a programme that is scheduled to record."""

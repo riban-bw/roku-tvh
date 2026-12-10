@@ -1,11 +1,12 @@
 [Unit]
-Description=MPEG-2 to H.264 proxy for the TVHeadend Recordings Roku app
+Description=MPEG-2 to H.264 and DVD proxy for the TVHeadend Recordings Roku app
 After=network-online.target tvheadend.service
 Wants=network-online.target
 
 [Service]
 User=brian
 Group=video
+SupplementaryGroups=cdrom
 ExecStart=/usr/bin/python3 /home/brian/tvh-proxy/tvh_proxy.py --port 9983 --tvh http://127.0.0.1:9981
 Restart=on-failure
 RestartSec=5

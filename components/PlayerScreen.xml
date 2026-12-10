@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <component name="PlayerScreen" extends="Group">
     <interface>
-        <!-- start({rec: {...}, start: seconds}) -->
+        <!-- start({rec: {...}, start: seconds}); a DVD title has
+             rec.proxyPath ("/dvd/play?title=N") and rec.chapters (start seconds) -->
         <function name="start" />
         <!-- fires when playback stops and the screen should be closed -->
         <field id="finished" type="boolean" alwaysNotify="true" />
+        <!-- true when the user stopped playback (Back / Stop) rather than
+             the video ending -->
+        <field id="userStopped" type="boolean" />
         <!-- live TV: the channel being watched when playback ended -->
         <field id="lastChannel" type="string" />
         <!-- live TV: "grid" or "list" asks for the guide with this video

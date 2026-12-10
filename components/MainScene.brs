@@ -10,6 +10,11 @@ sub init()
     m.media = m.top.findNode("media")
     m.media.observeField("playRequest", "onMediaPlay")
     m.media.observeField("exitRequest", "onViewBack")
+    m.dvd = m.top.findNode("dvd")
+    m.dvd.observeField("playRequest", "onDvdPlay")
+    m.dvd.observeField("exitRequest", "onViewBack")
+    m.hasDvd = false
+    m.dvdTask = invalid
     m.dlna = invalid       ' the DLNA server when it answered: { name, control, video, music }
     m.dlnaTask = invalid
     m.mediaMode = "video"
@@ -54,8 +59,9 @@ sub showOnly(screen as object)
     m.epg.visible = false
     m.home.visible = false
     m.media.visible = false
+    m.dvd.visible = false
     screen.visible = true
-    m.clock.visible = not screen.isSameNode(m.player)
+    m.clock.visible = not screen.isSameNode(m.player) and not screen.isSameNode(m.dvd)
 end sub
 
 sub updateClock()
@@ -66,6 +72,54 @@ sub showHome()
     showOnly(m.home)
     m.home.callFunc("activate", { selected: m.lastView })
     checkDlna()
+    checkDvd()
+end sub
+
+' ---------- DVD drive on the converter proxy's computer ----------
+
+sub checkDvd()
+    base = proxyBaseUrl(getConfig())
+    if base = "" then
+        setDvd(false)
+        return
+    end if
+    if m.dvdTask <> invalid then return
+    m.dvdTask = CreateObject("roSGNode", "ApiTask")
+    m.dvdTask.observeField("response", "onDvdProbe")
+    m.dvdTask.request = { action: "dvd", cfg: getConfig(), base: base, path: "/dvd/drive" }
+    m.dvdTask.control = "RUN"
+end sub
+
+sub onDvdProbe()
+    res = m.dvdTask.response
+    m.dvdTask = invalid
+    has = false
+    if res <> invalid and res.ok and res.data <> invalid then has = (toStr(res.data.drive) <> "nodrive")
+    setDvd(has)
+end sub
+
+sub setDvd(has as boolean)
+    m.hasDvd = has
+    video = false
+    music = false
+    if m.dlna <> invalid then
+        video = (m.dlna.video <> "")
+        music = (m.dlna.music <> "")
+    end if
+    m.home.callFunc("setMedia", { video: video, music: music, dvd: has })
+end sub
+
+sub showDvd(fromPlayer = false as boolean, userStopped = false as boolean)
+    m.lastView = "dvd"
+    showOnly(m.dvd)
+    m.dvd.callFunc("activate", { fromPlayer: fromPlayer, userStopped: userStopped })
+end sub
+
+sub onDvdPlay()
+    m.media.callFunc("stopAudio", {})
+    m.playerReturn = "dvd"
+    showOnly(m.player)
+    m.player.callFunc("start", m.dvd.playRequest)
 end sub
 
 ' ---------- DLNA media server (Video and Music on the home menu) ----------
@@ -75,7 +129,7 @@ sub checkDlna()
     loc = getConfig().dlnaServer.Trim()
     if loc = "" then
         m.dlna = invalid
-        m.home.callFunc("setMedia", { video: false, music: false })
+        m.home.callFunc("setMedia", { video: false, music: false, dvd: m.hasDvd })
         return
     end if
     if m.dlnaTask <> invalid then return
@@ -90,10 +144,10 @@ sub onDlnaProbe()
     m.dlnaTask = invalid
     if res <> invalid and res.ok and (res.video <> "" or res.music <> "") then
         m.dlna = res
-        m.home.callFunc("setMedia", { video: res.video <> "", music: res.music <> "" })
+        m.home.callFunc("setMedia", { video: res.video <> "", music: res.music <> "", dvd: m.hasDvd })
     else
         m.dlna = invalid
-        m.home.callFunc("setMedia", { video: false, music: false })
+        m.home.callFunc("setMedia", { video: false, music: false, dvd: m.hasDvd })
     end if
 end sub
 
@@ -122,6 +176,8 @@ sub onHomeChoose()
         showTimers()
     else if target = "video" or target = "music" then
         showMedia(target)
+    else if target = "dvd" then
+        showDvd()
     else if target = "settings" then
         m.lastView = "settings"
         showSettings()
@@ -197,6 +253,8 @@ sub onPlayerFinished()
         m.epg.callFunc("refocus", { channel: m.player.lastChannel })
     else if m.playerReturn = "media" then
         showMedia(m.mediaMode, true)
+    else if m.playerReturn = "dvd" then
+        showDvd(true, m.player.userStopped)
     else
         showRecordings(false)
     end if

@@ -46,6 +46,7 @@ sub init()
     ]
     m.vodHint = "OK  controls     {play}  pause / resume     {left}{right}  step     {replay}  short step back     {rew}{fwd}  scan     {back}  hide (again to stop)"
     showHint(m.hint, m.vodHint)
+    m.dvdHint = "OK  controls     {play}  pause     {left}{right}  step     {up}{down}  chapter     {rew}{fwd}  scan     {back}  hide (again: DVD menu)"
     showHint(m.top.findNode("zoomHint"), "{rew}{fwd}  source size      {up}{down}  zoom      {play}  default      OK  save      {back}  cancel")
     m.liveHint = "OK  controls     {play}  pause / resume     {up}{down}  change channel     {back}  hide (again to stop)"
     m.ctlHint = "{left}{right}  choose     OK  select     {play}  pause / resume     {back}  close"
@@ -125,6 +126,12 @@ function start(req as object) as dynamic
     m.directUrl = ""
     if not m.live and m.rec.directUrl <> invalid then m.directUrl = m.rec.directUrl
     if m.directUrl <> "" then m.proxyBase = ""
+    ' a DVD title: always through the proxy, which reads the disc
+    m.dvdPath = ""
+    if not m.live and isStr(m.rec.proxyPath) then m.dvdPath = m.rec.proxyPath
+    m.chapters = []
+    if m.dvdPath <> "" and type(m.rec.chapters) = "roArray" then m.chapters = m.rec.chapters
+    m.top.userStopped = false
     if m.live then m.mpegKey = "ch:" + m.channel else m.mpegKey = m.rec.uuid
     m.viaProxy = false
     m.proxyBroken = false
@@ -154,6 +161,15 @@ end function
 ' the answer is remembered) and play MPEG-2 through it, the rest direct.
 sub chooseRoute(startPos as integer)
     m.viaProxy = false
+    if m.dvdPath <> "" then
+        if m.proxyBase = "" then
+            fail("DVDs play through the converter proxy, which is turned off in Settings.")
+            return
+        end if
+        m.viaProxy = true
+        loadStream(startPos)
+        return
+    end if
     if m.proxyBase = "" or not (m.live or m.rec.streamFormat = "ts") then
         loadStream(startPos)
         return
@@ -258,6 +274,9 @@ sub playProxy(startPos as integer)
         c.url = m.proxyBase + "/channel/" + m.channel
         c.Live = true
         m.proxyStart = 0
+    else if m.dvdPath <> "" then
+        c.url = m.proxyBase + m.dvdPath + "&start=" + startPos.ToStr()
+        m.proxyStart = startPos
     else
         c.url = m.proxyBase + "/recording/" + m.rec.uuid + "?start=" + startPos.ToStr()
         m.proxyStart = startPos
@@ -282,6 +301,7 @@ end sub
 
 ' Back pressed: remember where we were and leave.
 sub stopPlayback()
+    m.top.userStopped = true
     savePos()
     closePlayer()
 end sub
@@ -312,7 +332,7 @@ end sub
 ' ---------- Position persistence ----------
 
 sub savePos()
-    if m.live then return
+    if m.live or m.dvdPath <> "" then return   ' the DVD player keeps its own place
     secs = Int(m.position)
     m.lastSaved = secs
     if secs < 5 then return
@@ -353,6 +373,9 @@ sub onVideoState()
     else if state = "finished" and m.live then
         handleVideoError()   ' a live stream should not end: reconnect
         return
+    else if state = "finished" and m.dvdPath <> "" then
+        closePlayer()   ' the title ended: the disc goes on (menu or next title)
+        return
     else if state = "finished" then
         ' Treat as watched only if we really got near the end; a stream that
         ' ends early (e.g. network drop) keeps its resume point.
@@ -371,6 +394,12 @@ sub onVideoState()
 end sub
 
 sub handleVideoError()
+    if m.dvdPath <> "" then
+        msg = m.video.errorMsg
+        if msg = "" then msg = "The proxy could not play this title."
+        fail(msg + " (code " + m.video.errorCode.ToStr() + ")")
+        return
+    end if
     if m.viaProxy then
         ' a live conversion that ended: reconnect a couple of times
         if m.live and m.video.state = "finished" and m.proxyRetries < 2 then
@@ -476,10 +505,34 @@ function onKeyEvent(key as string, press as boolean) as boolean
         stepBy(-m.skipFwd)
     else if key = "replay" then
         stepBy(-m.skipBack)
+    else if (key = "up" or key = "down") and m.chapters.Count() > 1 then
+        skipChapter(key = "up")
     end if
     showOsd()
     return true
 end function
+
+' DVD: Up / Down go to the next / previous chapter (Down within the first
+' seconds of a chapter goes to the one before, as on a DVD player).
+sub skipChapter(forward as boolean)
+    if m.scanSpeed <> 0 then cancelScan()
+    m.seekTimer.control = "stop"
+    m.pendingSeek = -1
+    here = m.position
+    cur = 0
+    for i = 0 to m.chapters.Count() - 1
+        if m.chapters[i] <= here + 1 then cur = i
+    end for
+    if forward then
+        if cur + 1 >= m.chapters.Count() then return
+        target = m.chapters[cur + 1]
+    else if here - m.chapters[cur] > 5 or cur = 0 then
+        target = m.chapters[cur]
+    else
+        target = m.chapters[cur - 1]
+    end if
+    reloadAt(target)
+end sub
 
 ' Play: pause / resume (or finish a scan or step).
 sub togglePause()
@@ -603,6 +656,8 @@ sub setHint()
         showHint(m.hint, m.ctlHint)
     else if m.live then
         showHint(m.hint, m.liveHint)
+    else if m.dvdPath <> "" and m.chapters.Count() > 1 then
+        showHint(m.hint, m.dvdHint)
     else
         showHint(m.hint, m.vodHint)
     end if

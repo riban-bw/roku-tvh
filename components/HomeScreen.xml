@@ -5,7 +5,7 @@
     <interface>
         <function name="activate" />
         <function name="setMedia" />
-        <!-- "epg", "recordings", "timers", "video", "music" or "settings" -->
+        <!-- "epg", "recordings", "timers", "video", "music", "dvd" or "settings" -->
         <field id="choose" type="string" alwaysNotify="true" />
         <field id="exitRequest" type="boolean" alwaysNotify="true" />
     </interface>

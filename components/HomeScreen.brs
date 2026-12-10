@@ -2,7 +2,7 @@
 ' is shown is the view the user last came back from (Recordings at startup).
 
 sub init()
-    m.media = { video: false, music: false }
+    m.media = { video: false, music: false, dvd: false }
     m.index = 1
     m.focusTarget = m.top
     buildTiles()
@@ -20,6 +20,7 @@ sub buildTiles()
     ]
     if m.media.video then m.items.Push({ id: "video", label: "Video", icon: "pkg:/images/home_video.png" })
     if m.media.music then m.items.Push({ id: "music", label: "Music", icon: "pkg:/images/home_music.png" })
+    if m.media.dvd then m.items.Push({ id: "dvd", label: "DVD", icon: "pkg:/images/home_dvd.png" })
     m.items.Push({ id: "settings", label: "Settings", icon: "pkg:/images/home_settings.png" })
     n = m.items.Count()
     ' four tiles as before; more share the same width
@@ -68,10 +69,12 @@ sub selectId(id as string)
     end for
 end sub
 
-' { video: bool, music: bool }
+' { video: bool, music: bool, dvd: bool }
 function setMedia(params as dynamic) as dynamic
-    if params.video = m.media.video and params.music = m.media.music then return true
-    m.media = { video: params.video, music: params.music }
+    dvd = false
+    if params.dvd <> invalid then dvd = params.dvd
+    if params.video = m.media.video and params.music = m.media.music and dvd = m.media.dvd then return true
+    m.media = { video: params.video, music: params.music, dvd: dvd }
     buildTiles()
     return true
 end function

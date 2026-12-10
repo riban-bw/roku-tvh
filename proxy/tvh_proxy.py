@@ -12,6 +12,11 @@ Recordings are read straight from disk; live channels come from tvheadend.
     GET /info/recording/<dvr uuid>    {"codec": "mpeg2video"} etc.
     GET /info/channel/<channel uuid>
     GET /health
+    GET /dvd/status                   the DVD drive, menu or title (see dvd.py)
+    GET /dvd/key?k=up|down|left|right|ok|menu|title|resume|restart|title:T[:C]
+    GET /dvd/play?title=<n>&start=<seconds>   the title, converted to H.264
+    GET /dvd/image/<token>.jpg        a menu picture (no login: the token is random)
+    GET /dvd/eject
 
 To keep CPU use low, only MPEG-2 video is re-encoded (anything else is
 copied), audio is always copied, and the picture keeps its size: the 16:9
@@ -38,8 +43,11 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import dvd as dvdlib
+
 log = logging.getLogger("tvh-proxy")
 ARGS = None
+DVD = None   # dvdlib.Dvd for the drive
 UUID_RE = re.compile(r"^[0-9a-fA-F]{32}$")
 
 # credentials already checked against tvheadend: sha256(header) -> expiry
@@ -249,21 +257,32 @@ def channel_info(opener, uuid, url=None):
 
 
 def ffmpeg_cmd(source, info, start=0, live=False, software=False):
+    """source "-" reads a DVD title (MPEG-PS) from stdin; info then names
+    its audio track (audio_id, audio_codec)."""
     copy_video = info.get("codec") not in ("mpeg2video", None, "")
-    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
+    from_dvd = source == "-"
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error",
            "-fflags", "+genpts+discardcorrupt",
            "-analyzeduration", "3M", "-probesize", "3M"]
-    if start > 0:
+    if not from_dvd:
+        cmd.insert(2, "-nostdin")
+    if start > 0 and not from_dvd:
         cmd += ["-ss", str(start)]
     if live:
         cmd += ["-reconnect", "1", "-reconnect_streamed", "1"]
-    cmd += ["-i", source, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"]
+    if from_dvd:
+        audio = "0:i:%#x?" % info["audio_id"] if info.get("audio_id") else "0:a:0?"
+        cmd += ["-f", "mpeg", "-i", "pipe:0", "-map", "0:v:0", "-map", audio, "-sn", "-dn"]
+    else:
+        cmd += ["-i", source, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"]
     if copy_video:
         cmd += ["-c:v", "copy"]
     else:
         # deinterlace only interlaced frames (bwdif is the cheapest good one
         # on the Pi); keep the size and mark the shape, or scale if asked
         vf = "bwdif=mode=send_frame:parity=auto:deint=interlaced"
+        if info.get("crop"):
+            vf = info["crop"] + "," + vf   # a DVD's recorded black bars
         if ARGS.scale:
             vf += ",scale=w='trunc(min(ih,720)*dar/2)*2':h='min(ih,720)',setsar=1"
         cmd += ["-vf", vf + ",format=yuv420p"]
@@ -275,8 +294,13 @@ def ffmpeg_cmd(source, info, start=0, live=False, software=False):
         if not ARGS.scale:
             # the hardware encoder writes square pixels; set the real shape
             cmd += ["-bsf:v", "h264_metadata=sample_aspect_ratio=" + (info.get("sar") or "16/11")]
-    # the Roku plays the broadcast audio (MP2, AAC, AC-3) as it is
-    cmd += ["-c:a", "copy", "-progress", "pipe:2", "-nostats",
+    # the Roku plays the broadcast audio (MP2, AAC, AC-3) as it is; a DVD's
+    # DTS or LPCM becomes stereo AAC
+    if from_dvd and info.get("audio_codec") not in ("ac3", "mp2", None):
+        cmd += ["-c:a", "aac", "-ac", "2", "-b:a", "192k"]
+    else:
+        cmd += ["-c:a", "copy"]
+    cmd += ["-progress", "pipe:2", "-nostats",
             "-f", "mpegts", "-muxdelay", "0", "pipe:1"]
     return cmd
 
@@ -402,6 +426,9 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["health"]:
                 self.send_text(200, "ok")
                 return
+            if parts and parts[0] == "dvd":
+                self.dvd_request(parts[1:], query)
+                return
             if parts == ["durations"]:
                 creds = self.credentials()
                 if creds is None:
@@ -448,6 +475,46 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def dvd_request(self, parts, query):
+        if len(parts) == 2 and parts[0] == "image" and parts[1].endswith(".jpg"):
+            data = DVD.image(parts[1][:-4])
+            if not data:
+                self.send_text(404, "no such picture")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "max-age=3600")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+            self.close_connection = True
+            return
+        if self.credentials() is None:
+            return
+        arg = lambda name, default="": query.get(name, [default])[0]
+        try:
+            if parts == ["status"]:
+                self.send_json(DVD.status())
+            elif parts == ["drive"]:
+                self.send_json(DVD.drive())
+            elif parts == ["key"]:
+                self.send_json(DVD.key(arg("k")))
+            elif parts == ["eject"]:
+                DVD.eject()
+                self.send_json({"ok": True})
+            elif parts == ["play"]:
+                title = int(arg("title", "0"))
+                start = max(0.0, float(arg("start", "0")))
+                gen, info = DVD.prepare_stream(title, start)
+                self.stream("-", info, start=start, label="DVD title %d" % title,
+                            dvd_feed=(gen, title, start))
+            else:
+                self.send_text(404, "not found")
+        except dvdlib.DvdError as ex:
+            self.send_text(503, str(ex))
+
     def send_json(self, obj):
         body = json.dumps(obj).encode()
         self.send_response(200)
@@ -459,7 +526,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         self.close_connection = True
 
-    def stream(self, source, info, start=0, live=False, label=""):
+    def stream(self, source, info, start=0, live=False, label="", dvd_feed=None):
         copy_video = info.get("codec") not in ("mpeg2video", None, "")
         self.send_response(200)
         self.send_header("Content-Type", "video/mp2t")
@@ -477,10 +544,18 @@ class Handler(BaseHTTPRequestHandler):
             cmd = ffmpeg_cmd(source, info, start, live, software)
             log.info("start %s at %ss (%s)", label, start,
                      "copy" if copy_video else ("software" if software else "hardware"))
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    stdin=subprocess.PIPE if dvd_feed else subprocess.DEVNULL)
             progress = Progress(proc.stderr)
             progress.start()
             gone = threading.Event()
+            if dvd_feed:
+                if attempt:
+                    # the first try used up the disc's blocks: go back
+                    gen, _ = DVD.prepare_stream(dvd_feed[1], dvd_feed[2])
+                    dvd_feed = (gen,) + dvd_feed[1:]
+                threading.Thread(target=DVD.feed, args=(dvd_feed[0], proc.stdin, gone),
+                                 daemon=True).start()
             threading.Thread(target=watch_client, args=(self.connection, proc, gone), daemon=True).start()
             sent = 0
             began = None
@@ -541,9 +616,12 @@ def main():
     p.add_argument("--bitrate", default="3M", help="H.264 bitrate for converted video")
     p.add_argument("--lead", type=float, default=20,
                    help="seconds of a recording to convert ahead of playback (default 20)")
+    p.add_argument("--dvd", default="/dev/sr0", help="DVD drive (or a VIDEO_TS folder / .iso)")
     p.add_argument("--scale", action="store_true",
                    help="scale to square pixels (e.g. 1024x576) instead of marking the shape; uses more CPU")
     ARGS = p.parse_args()
+    global DVD
+    DVD = dvdlib.Dvd(ARGS.dvd)
     load_channel_cache()
     ARGS.tvh = ARGS.tvh.rstrip("/")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")

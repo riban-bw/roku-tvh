@@ -17,6 +17,7 @@ VDR is a Roku SceneGraph channel for tvheadend. Use it to browse and watch finis
 - Play, pause, stop, fast forward, rewind, step forward and step back, info, and delete.
 - Remembers where you stopped. Picking that recording again offers **Resume from H:MM:SS** or **Play from beginning**. When you watch to the end, the saved position is cleared.
 - **Video** and **Music** from a DLNA (UPnP AV) media server such as MiniDLNA/ReadyMedia, Jellyfin, Plex or Gerbera, set in Settings → *DLNA media server*. See *DLNA media server* below.
+- **DVD** from a drive plugged into the server running the MPEG-2 converter, with the disc's own menus. See *DVD* below.
 
 ## Remote controls
 
@@ -175,7 +176,7 @@ cd ~/tvh-proxy && sudo ./install.sh               # installs and starts tvh-mpeg
 journalctl -u tvh-mpeg2-proxy -f                  # its log
 ```
 
-The service file runs it as user `brian`, group `video`, from `/home/brian/tvh-proxy`; edit `tvh-mpeg2-proxy.service` for another user or folder. `tvh_proxy.py --help` lists the options (port, tvheadend address, bitrate).
+The service file runs it as user `brian`, group `video`, from `/home/brian/tvh-proxy`; edit `tvh-mpeg2-proxy.service` for another user or folder. `tvh_proxy.py --help` lists the options (port, tvheadend address, bitrate, DVD drive). DVD support is in `proxy/dvd.py`, next to `tvh_proxy.py`. The service runs with the `cdrom` group to read the drive.
 
 ## Live TV without re-encoding: the matroska profile
 
@@ -229,6 +230,16 @@ Settings → *DLNA media server* searches the network (SSDP) and lists the media
 - **Videos** play in the normal player, straight from the media server (not through tvheadend or the MPEG-2 converter), so they must be in a format the Roku plays (MP4/MKV with H.264/HEVC, etc.). Resume points are kept on this Roku only.
 - **Music** plays in the Music view, with what is playing, its position and the track number in the folder at the bottom of the panel. It keeps playing while you browse other folders and stops when you leave Music.
 
+## DVD
+
+A USB DVD drive on the server running the MPEG-2 converter (proxy) plays on the Roku, menus and all. The **DVD** tile appears on the home menu when the proxy finds a drive (`/dev/sr0`; `--dvd` sets another). The proxy reads the disc with libdvdnav, which runs the disc's own program (first-play, menus, title links). libdvdread decrypts CSS-protected discs when libdvdcss is installed: `install.sh` installs `libdvdnav4` and `libdvd-pkg`, which downloads and builds libdvdcss. The app warns when it is missing, because encrypted discs then show garbled video.
+
+- **Menus** are shown as a picture of the menu: the last frame of its video, with its subpicture drawn on (decoded by the proxy). The selected button is outlined in blue. **Arrows** move between buttons as the disc defines, **OK** presses one. Motion menus show a single frame. A picture without buttons waits for **OK**.
+- **Titles** play in the normal player. The proxy converts the MPEG-2 to H.264 with the hardware encoder, and the audio to stereo AAC: a Roku Express gave no sound from copied DVD AC-3, and DTS and LPCM are not played. **Left/Right**, scan and the progress bar work as for recordings: each jump restarts the conversion at that time. **Up/Down** go to the next and previous chapter. **Back** (twice) goes to the disc's menu. When a title ends, the disc carries on by itself, to its menu or to the next title.
+- **Options (\*)**: main menu, title menu, *Play a title...* (titles of two minutes or more, the longest nine), start the disc again, eject, leave. **Back** leaves the DVD screen; the disc stays where it was, so going back continues from there.
+- One disc, one viewer: the disc's position is shared, so two Rokus on the DVD screen at once would move each other.
+- Subtitles and the choice of audio track are not offered: the disc's default audio track plays, and subpictures are drawn only in menus.
+
 ## Notes
 
 - **Resume points** (Settings → *Resume points*):
@@ -255,6 +266,7 @@ components/SpinDialog.*         spin-wheel picker (timer times)
 components/PlayerScreen.*       video + custom transport controls + resume saving
 components/SettingsScreen.*     server / login / step sizes / DLNA server search
 components/MediaScreen.*        Video and Music: DLNA folders, music playback
+components/DvdScreen.*          DVD: menu pictures, buttons, options; titles play in the player
 components/DlnaTask.*           DLNA: SSDP search, device description, ContentDirectory browsing
 components/ApiTask.*            HTTP calls to tvheadend (list, delete, play URL)
 components/common/              shared helpers (registry, formatting, dialogs, disk usage, timer editor, new timer, time picking)

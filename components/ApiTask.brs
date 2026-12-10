@@ -59,6 +59,8 @@ sub runTask()
         res = recordEvent(cfg, req.eventId)
     else if action = "recordseries" then
         res = recordSeries(cfg, req.eventId)
+    else if action = "dvd" then
+        res = dvdRequest(cfg, req.base, req.path)
     else
         res = { ok: false, error: "Unknown action " + toStr(action) }
     end if
@@ -468,6 +470,21 @@ end function
 
 ' Asks the MPEG-2 converter proxy which video codec a recording or channel
 ' uses: { ok, codec } (codec e.g. "mpeg2video" or "h264").
+' The DVD drive on the proxy: GET base + path ("/dvd/status", "/dvd/key?k=ok"...).
+' Reading on to the next menu can take a while (the disc spins up, motion
+' menus are read in full), hence the long wait.
+function dvdRequest(cfg as object, base as string, path as string) as object
+    if base = "" then return { ok: false, error: "The converter proxy is turned off in Settings." }
+    res = doRequest(cfg, "GET", base + path, "", true, 60000)
+    if res.code <> 200 then
+        if res.code = 503 and res.body <> "" then return { ok: false, error: res.body.Trim() }
+        return { ok: false, error: describeError(res) }
+    end if
+    json = ParseJson(res.body)
+    if type(json) <> "roAssociativeArray" then return { ok: false, error: "bad reply from the proxy" }
+    return { ok: true, data: json }
+end function
+
 function proxyInfo(cfg as object, base as string, kind as string, id as string) as object
     res = doRequest(cfg, "GET", base + "/info/" + kind + "/" + id, "", true)
     if res.code <> 200 then return { ok: false, error: describeError(res) }
@@ -815,7 +832,7 @@ function httpRequest(cfg as object, method as string, path as string, body as st
     return res
 end function
 
-function doRequest(cfg as object, method as string, url as string, body as string, useBasic as boolean) as object
+function doRequest(cfg as object, method as string, url as string, body as string, useBasic as boolean, timeoutMs = 15000 as integer) as object
     port = CreateObject("roMessagePort")
     xfer = CreateObject("roUrlTransfer")
     xfer.SetMessagePort(port)
@@ -845,7 +862,7 @@ function doRequest(cfg as object, method as string, url as string, body as strin
     if not started then return { code: -1, body: "", reason: "could not start request" }
 
     while true
-        msg = wait(15000, port)
+        msg = wait(timeoutMs, port)
         if msg = invalid then
             xfer.AsyncCancel()
             return { code: -1, body: "", reason: "connection timed out" }
