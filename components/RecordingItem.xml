@@ -3,7 +3,7 @@
     <interface>
         <field id="itemContent" type="node" onChange="onContentChange" />
         <field id="focusPercent" type="float" onChange="onFocusChange" />
-        <field id="width" type="float" />
+        <field id="width" type="float" onChange="onWidth" />
         <field id="height" type="float" />
     </interface>
     <script type="text/brightscript" uri="pkg:/components/common/utils.brs" />
@@ -17,6 +17,20 @@
             m.prog = m.top.findNode("prog")
             m.watched = m.top.findNode("watched")
             m.observed = invalid
+            m.progW = 940
+        end sub
+
+        ' The list's row width (narrower beside the A-Z column).
+        sub onWidth()
+            w = m.top.width
+            if w < 400 then return
+            m.bg.width = w
+            m.title.width = w - 170
+            m.watched.translation = [w - 140, 18]
+            m.meta.width = w - 50
+            m.progBg.width = w - 60
+            m.progW = w - 60
+            updateProgress()
         end sub
 
         sub onContentChange()
@@ -46,7 +60,7 @@
             if secs > 0 and dur > 0 then
                 frac = secs / dur
                 if frac > 1 then frac = 1
-                m.prog.width = 940 * frac
+                m.prog.width = m.progW * frac
                 m.progBg.visible = true
                 m.prog.visible = true
                 m.watched.text = formatDuration(secs)

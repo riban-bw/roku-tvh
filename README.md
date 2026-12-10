@@ -34,6 +34,7 @@ The app opens on a row of large tiles: **Live TV** (the TV guide), **Recordings*
 | Up / Down | Move; wraps from the last recording to the first and back |
 | Rewind / Fast Fwd | Page up / page down. Every list in the app pages with these keys |
 | Right | While searching: back to the search keyboard |
+| Left | Sorted by title (A-Z or Z-A): to the **A-Z column** beside the list, once the details are scrolled back to the top. Up/Down there move through **#** (titles that start before A: digits, symbols) and the letters, wrapping round: **Down** goes to the first recording under the next letter, **Up** to the last recording under the letter above, so the list moves the way the key points. Letters without recordings are dimmed and skipped. Z-A lists the letters the other way round. Right, OK or Back return to the list; Play/Pause plays the recording shown. The letter is that of the title as sorted, so "The Kid..." is under K when *Ignore when sorting by title* has "The" |
 | ✱ (Options) | Same menu: Resume / Play from beginning / Mark as not played (when it has a resume point) / Sort / Media info / Search / Delete. Up/Down choose (wrapping), Left/Right scroll the info, Back or ✱ close. Cancelling a sub-menu (delete, search, sort) returns to this menu |
 | Back | End the search if one is active, otherwise return to the home menu |
 
@@ -212,15 +213,17 @@ Notes:
 | Key | Action |
 |---|---|
 | OK | Open a folder; play a video (offering to resume if you stopped part way); play a track, then the rest of the folder. On the track that is playing: open the music controls |
-| Play/Pause | Music: pause / resume. Otherwise the same as OK |
-| Left / Right | On the playing track: back / forward by the step in Settings (default 30 s) |
+| Play/Pause | On a music folder: play everything in it, including the folders inside it (an album; an artist's albums; at most 3000 tracks), without opening it. Elsewhere in Music: pause / resume. Otherwise the same as OK |
+| Left / Right | On the playing track: back / forward by the step in Settings (default 30 s). Elsewhere, Left moves to the **A-Z column** when there is one |
 | Rewind / Fast Fwd | On the playing track: previous / next track (previous restarts the track first if it is more than 5 seconds in). Elsewhere: page up / page down |
 | Instant Replay | Go to the playing track, opening its folder if you have moved elsewhere |
 | Back | Up a folder; at the top, back to the home menu. Music keeps playing |
 
+**A-Z column:** folders the server lists in A-Z order and that are longer than a screen (artists, albums, genres...) get the same A-Z column as Recordings: Left moves to it, Down goes to the first item under the next letter, Up to the last under the letter above, and Right, OK or Back return (OK opens the item, Play/Pause plays it). Lists in another order, such as an album's tracks, have none.
+
 The list follows the music to the next track when it was on the one playing. Music plays on after you leave Music, until a recording, live TV or a video starts, or you stop it.
 
-**Music controls** (OK on the playing track): a full-screen view of the track (album art, artist, album, track number, the next track and its position) with buttons like the video player's: previous track, back and forward by the step, pause/play, next track and **Stop**. Left/Right choose a button, OK presses it, Play/Pause pauses, Rewind/Fast Fwd change track, Instant Replay steps back, and Back closes it. While audio plays the Roku keeps ✱ for its own sound options, so stopping is done here.
+**Music controls** (OK on the playing track): a full-screen view of the track (album art, artist, album, track number, the next track and its position) with buttons like the video player's: previous track, back and forward by the step, pause/play, next track, **Shuffle** and **Stop**. Shuffle plays the tracks in random order (the playing track carries on, the rest are shuffled; turning it off continues in the folder's order) and is remembered: with it on, playing a track plays that one first, and Play/Pause on a folder starts at a random track. Left/Right choose a button, OK presses it, Play/Pause pauses, Rewind/Fast Fwd change track, Instant Replay steps back, and Back closes it. While audio plays the Roku keeps ✱ for its own sound options, so stopping is done here.
 
 ## DLNA media server
 

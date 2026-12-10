@@ -28,6 +28,9 @@
             <Rectangle id="scrollThumb" width="10" height="830" color="0x2E9BFFFF" />
         </Group>
 
+        <!-- A-Z index beside the list, in the title sorts -->
+        <AzColumn id="az" translation="[90,140]" height="830" visible="false" />
+
         <MarkupList id="list"
             translation="[90,140]"
             itemComponentName="RecordingItem"

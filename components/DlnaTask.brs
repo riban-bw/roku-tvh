@@ -16,6 +16,10 @@ sub runTask()
         res = browse(req.control, req.id, req.start, req.count)
         res.id = req.id
         res.start = req.start
+    else if a = "gather" then
+        res = gatherTracks(req.control, req.id)
+        res.id = req.id
+        res.title = req.title
     else
         res = { ok: false, error: "Unknown action " + a }
     end if
@@ -195,6 +199,45 @@ end function
 
 ' ---------- Browsing ----------
 
+' { ok, items }: the audio tracks in a folder and the folders inside it
+' (three levels down, e.g. an artist's albums), in the server's order, at
+' most 3000.
+function gatherTracks(control as string, id as string) as object
+    out = []
+    m.seen = {}   ' urls already taken: MiniDLNA lists a track under "- All Albums -" and its album
+    err = gatherInto(control, id, 3, out, 3000)
+    if err <> "" and out.Count() = 0 then return { ok: false, error: err }
+    return { ok: true, items: out }
+end function
+
+function gatherInto(control as string, id as string, depth as integer, out as object, limit as integer) as string
+    folders = []
+    start = 0
+    while out.Count() < limit
+        r = browse(control, id, start, 500)
+        if not r.ok then return r.error
+        for each it in r.items
+            if it.kind = "audio" and it.url <> "" then
+                if out.Count() < limit and not m.seen.DoesExist(it.url) then
+                    m.seen[it.url] = true
+                    out.Push(it)
+                end if
+            else if it.kind = "folder" then
+                folders.Push(it)
+            end if
+        end for
+        start = start + r.items.Count()
+        if r.items.Count() = 0 or start >= r.total then exit while
+    end while
+    if depth > 0 then
+        for each f in folders
+            if out.Count() >= limit then exit for
+            gatherInto(control, f.id, depth - 1, out, limit)
+        end for
+    end if
+    return ""
+end function
+
 ' { ok, items, total }: items are { kind ("folder", "video", "audio",
 ' "image", "other"), id, title, count, url, mime, duration, size, artist,
 ' album, art, date, track, resolution }.
@@ -231,7 +274,7 @@ end function
 function mapObject(e as object, control as string) as dynamic
     tag = localName(e.GetName())
     a = e.GetAttributes()
-    it = { id: toStr(a.id), title: childText(e, "title"), count: 0, url: "", mime: "", duration: 0, secs: 0.0, size: 0, artist: "", album: "", art: "", date: "", track: 0, resolution: "" }
+    it = { id: toStr(a.id), title: childText(e, "title"), parent: toStr(a.parentID), count: 0, url: "", mime: "", duration: 0, secs: 0.0, size: 0, artist: "", album: "", art: "", date: "", track: 0, resolution: "" }
     cls = LCase(childText(e, "class"))
     if tag = "container" then
         it.kind = "folder"

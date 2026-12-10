@@ -30,7 +30,6 @@ sub init()
     m.lenTimer = CreateObject("roSGNode", "Timer")
     m.lenTimer.duration = 30
     m.lenTimer.observeField("fire", "onLenTimer")
-    showHint(m.hint, m.normalHint)
     m.message = m.top.findNode("message")
     m.details = m.top.findNode("details")
     m.detTitle = m.top.findNode("detTitle")
@@ -67,6 +66,9 @@ sub init()
     m.searchText = ""
     m.sortMode = regRead("tvh_config", "sort", "newest")
     m.details.visible = false
+    m.az = m.top.findNode("az")
+    m.inLetters = false
+    m.letterIdx = -1
 end sub
 
 ' ---------- Public ----------
@@ -82,7 +84,9 @@ function activate(params as dynamic) as dynamic
     m.lenTries = 0
     loadRecordings()
     startWatching()
+    m.inLetters = false
     m.list.setFocus(true)
+    setListHint()
     return true
 end function
 
@@ -319,9 +323,85 @@ sub applyView()
     end for
     m.list.content = root
     m.topIndex = 0
+    updateLetterColumn(recs)
     if root.getChildCount() > 0 then m.list.jumpToItem = focusIdx
+    if m.inLetters then m.letterIdx = focusIdx
     updateAfterChange()
 end sub
+
+' ---------- A-Z column (title sorts) ----------
+' Left from the list moves to it (see AzColumn).
+
+function titleSorted() as boolean
+    return m.sortMode = "title" or m.sortMode = "titledesc"
+end function
+
+sub updateLetterColumn(recs as object)
+    az = titleSorted()
+    m.az.visible = az
+    if az then
+        m.list.translation = [164, 140]
+        m.list.itemSize = [926, 110]
+    else
+        m.list.translation = [90, 140]
+        m.list.itemSize = [1000, 110]
+        if m.inLetters then leaveLetters()
+        return
+    end if
+    keys = []
+    for each r in recs
+        keys.Push(azLetter(r.sortTitle))
+    end for
+    m.az.callFunc("setItems", { keys: keys, desc: m.sortMode = "titledesc" })
+end sub
+
+sub enterLetters()
+    if m.list.content = invalid or m.list.content.getChildCount() = 0 then return
+    m.inLetters = true
+    m.letterIdx = -1
+    m.az.active = true
+    m.az.setFocus(true)   ' keys come to this screen, not the list
+    showHint(m.hint, "{up}{down}  Letter      {right}  OK  To the list      {play}  Resume / play      {back}  To the list")
+end sub
+
+sub leaveLetters()
+    m.inLetters = false
+    m.letterIdx = -1
+    m.az.active = false
+    m.list.setFocus(true)
+    setListHint()
+end sub
+
+' Up: the last recording under the letter above; Down: the first under the
+' letter below (see AzColumn).
+sub moveLetter(dir as integer)
+    idx = m.az.callFunc("move", { dir: dir })
+    if idx < 0 then return
+    m.letterIdx = idx
+    m.list.jumpToItem = idx
+    onItemFocused()   ' the details follow
+end sub
+
+function onLetterKey(key as string) as boolean
+    if key = "up" then
+        moveLetter(-1)
+    else if key = "down" then
+        moveLetter(1)
+    else if key = "right" or key = "OK" or key = "back" then
+        leaveLetters()
+    else if key = "play" then
+        node = currentNode()
+        if node <> invalid then requestPlay(node, node.resumePos)
+    else if key = "options" then
+        leaveLetters()
+        showOptions()
+    else if key = "rewind" then
+        moveLetter(-1)
+    else if key = "fastforward" then
+        moveLetter(1)
+    end if
+    return true
+end function
 
 sub chooseSort()
     m.sortChoices = sortModes()
@@ -348,6 +428,7 @@ sub setSortMode(mode as string)
     m.sortMode = mode
     regWrite("tvh_config", "sort", m.sortMode)
     applyView()
+    setListHint()
 end sub
 
 ' Live search: a keyboard in place of the details panel; the list filters
@@ -409,6 +490,8 @@ end sub
 sub setListHint()
     if m.searchText <> "" then
         showHint(m.hint, "OK  Info and options      {play}  Resume / play      {right}  Edit search      {rew}{fwd}  Page      *  Options      {back}  End search")
+    else if titleSorted() then
+        showHint(m.hint, "OK  Info and options      {play}  Resume / play      {left}  A-Z      {right}  Scroll info      {rew}{fwd}  Page      *  Options      {back}  Home")
     else
         showHint(m.hint, m.normalHint)
     end if
@@ -464,10 +547,17 @@ end sub
 
 ' ---------- Selection / details ----------
 
+' The focused row: the list's, or while choosing a letter the one jumped to
+' (an unfocused MarkupList only reports its new row once it has focus again).
+function focusedIndex() as integer
+    if m.inLetters and m.letterIdx >= 0 then return m.letterIdx
+    return m.list.itemFocused
+end function
+
 function currentNode() as dynamic
     content = m.list.content
     if content = invalid then return invalid
-    idx = m.list.itemFocused
+    idx = focusedIndex()
     if idx < 0 or idx >= content.getChildCount() then return invalid
     return content.getChild(idx)
 end function
@@ -484,7 +574,7 @@ end sub
 sub updatePositionDisplay(at = -1 as integer)
     n = 0
     if m.list.content <> invalid then n = m.list.content.getChildCount()
-    idx = m.list.itemFocused
+    idx = focusedIndex()
     if at >= 0 then idx = at
     if idx < 0 then idx = 0
     if idx > n - 1 then idx = n - 1
@@ -518,6 +608,7 @@ end sub
 
 sub onItemFocused()
     updatePositionDisplay()
+    m.az.index = focusedIndex()
     node = currentNode()
     if node = invalid then
         m.details.visible = false
@@ -804,6 +895,7 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if m.inLetters then return onLetterKey(key)
     if m.searchOpen then
         ' keys the keyboard did not use (Left arrives from its left edge)
         if key = "back" then
@@ -830,7 +922,12 @@ function onKeyEvent(key as string, press as boolean) as boolean
         end if
         return true
     else if key = "left" then
-        if not m.searchPanel.visible then scrollDetails(-300)
+        if m.searchPanel.visible then return true
+        if m.detScroll > 0 or not titleSorted() then
+            scrollDetails(-300)   ' back up the info first
+        else
+            enterLetters()
+        end if
         return true
     else if key = "rewind" then
         listPage(m.list, -1, m.visibleRows)

@@ -137,6 +137,7 @@ function start(req as object) as dynamic
     m.dvdTrack = -1
     if m.dvdPath <> "" and m.rec.audioActive <> invalid then m.dvdTrack = toInt(m.rec.audioActive)
     m.top.userStopped = false
+    m.reloading = false
     if m.live then m.mpegKey = "ch:" + m.channel else m.mpegKey = m.rec.uuid
     m.viaProxy = false
     m.proxyBroken = false
@@ -267,6 +268,15 @@ sub playUrl(res as object)
     if LCase(Left(res.url, 6)) = "https:" then c.HttpCertificatesFile = "common:/certs/ca-bundle.crt"
     if m.loadStart > 0 and not m.live then c.PlayStart = m.loadStart
 
+    setVideoContent(c)
+end sub
+
+' A fresh HTTP agent for each stream: the Roku adds a stream's HttpHeaders
+' to the player's agent and keeps sending them, so the proxy's login would
+' go with a later tvheadend ticket URL, which tvheadend then refuses (401).
+sub setVideoContent(c as object)
+    m.reloading = true   ' until it buffers: the old stream's "finished" is not ours
+    m.video.setHttpAgent(CreateObject("roHttpAgent"))
     m.video.content = c
     m.video.control = "play"
 end sub
@@ -294,8 +304,7 @@ sub playProxy(startPos as integer)
     c.streamFormat = "ts"
     if m.cfg.user <> "" then c.HttpHeaders = ["Authorization:" + basicAuthHeader(m.cfg)]
     m.usingTicket = false
-    m.video.content = c
-    m.video.control = "play"
+    setVideoContent(c)
 end sub
 
 ' The Roku reported MPEG-2: remember it and continue through the proxy.
@@ -357,6 +366,10 @@ end sub
 sub onVideoState()
     if not m.active then return
     state = m.video.state
+    if state = "buffering" or state = "playing" or state = "error" then m.reloading = false
+    ' after an error the Roku also reports "finished": while the retry is
+    ' starting that is the old stream, not the end of this one
+    if m.reloading and (state = "finished" or state = "stopped") then return
     if state = "playing" then
         if not m.viaProxy and m.proxyBase <> "" and not m.proxyBroken and Instr(1, LCase(m.video.videoFormat), "mpeg2") > 0 then
             switchToProxy()

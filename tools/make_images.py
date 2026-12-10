@@ -112,6 +112,14 @@ def ctl_icons(size=56):
     d.arc([7 * u, 5 * u, 12 * u, 11 * u], -55, 55, fill=W, width=int(1.1 * u))
     d.arc([7 * u, 2 * u, 15 * u, 14 * u], -55, 55, fill=W, width=int(1.1 * u))
     save(im, "audio")
+    # shuffle: two crossing paths, each ending in an arrow head
+    im, d = new()
+    lw = int(1.2 * u)
+    d.line([(1.5 * u, 4.5 * u), (5 * u, 4.5 * u), (10 * u, 11.5 * u), (12.5 * u, 11.5 * u)], fill=W, width=lw, joint="curve")
+    d.line([(1.5 * u, 11.5 * u), (5 * u, 11.5 * u), (10 * u, 4.5 * u), (12.5 * u, 4.5 * u)], fill=W, width=lw, joint="curve")
+    tri(d, 12 * u, 15 * u, 4.5 * u, 2 * u)
+    tri(d, 12 * u, 15 * u, 11.5 * u, 2 * u)
+    save(im, "shuffle")
 
 os.makedirs(OUT, exist_ok=True)
 spinner(48, "spinner.png")

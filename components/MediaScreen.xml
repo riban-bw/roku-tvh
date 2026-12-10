@@ -20,6 +20,9 @@
         <Label id="heading" translation="[90,40]" width="1100" height="60" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
         <Label id="count" translation="[90,100]" width="1000" font="font:SmallSystemFont" color="0xA8B3BFFF" />
 
+        <!-- A-Z index, beside folders in A-Z order -->
+        <AzColumn id="az" translation="[90,140]" height="830" visible="false" />
+
         <MarkupList id="list"
             translation="[90,140]"
             itemComponentName="ListItem"

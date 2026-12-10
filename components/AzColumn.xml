@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A-Z index beside a list sorted by title: # (anything before A), then A-Z
+     (Z-A and # last when the list runs the other way). The screen keeps the
+     keys and calls move() for Up/Down, then jumps its list to the answer.
+       setItems({ keys: one letter per list row ("#", "A".."Z"), desc })
+       move({ dir: -1 | 1 }) -> list index: Up goes to the last row under
+         the letter above, Down to the first row under the letter below;
+         letters without rows are skipped, and it wraps round
+       index: the list's focused row (the highlight shows its letter)
+       active: the column has the keys (bright highlight) -->
+<component name="AzColumn" extends="Group">
+    <interface>
+        <field id="height" type="integer" value="830" onChange="layout" />
+        <field id="index" type="integer" value="-1" onChange="showFocus" />
+        <field id="active" type="boolean" onChange="showFocus" />
+        <function name="setItems" />
+        <function name="move" />
+    </interface>
+    <script type="text/brightscript"><![CDATA[
+        sub init()
+            m.bg = m.top.createChild("Rectangle")
+            m.bg.width = 54
+            m.bg.color = "0x18242FFF"
+            m.focus = m.top.createChild("Rectangle")
+            m.focus.width = 54
+            m.labels = []
+            for i = 0 to 26
+                l = m.top.createChild("Label")
+                l.width = 54
+                l.horizAlign = "center"
+                l.vertAlign = "center"
+                l.font = "font:SmallestBoldSystemFont"
+                m.labels.Push(l)
+            end for
+            m.keys = []
+            m.order = []
+            m.first = {}
+            m.last = {}
+            m.pos = 0
+            layout()
+            setItems({ keys: [], desc: false })
+        end sub
+
+        sub layout()
+            h = m.top.height
+            m.rowH = Int((h - 20) / 27)
+            m.top0 = Int((h - m.rowH * 27) / 2)
+            m.bg.height = h
+            m.focus.height = m.rowH
+            for i = 0 to 26
+                m.labels[i].translation = [0, m.top0 + i * m.rowH]
+                m.labels[i].height = m.rowH
+            end for
+            showFocus()
+        end sub
+
+        function setItems(p as object) as dynamic
+            m.keys = p.keys
+            m.order = ["#"]
+            for i = 0 to 25
+                m.order.Push(Chr(65 + i))
+            end for
+            if p.desc = true then m.order.Reverse()
+            m.first = {}
+            m.last = {}
+            for i = 0 to m.keys.Count() - 1
+                k = m.keys[i]
+                if not m.first.DoesExist(k) then m.first[k] = i
+                m.last[k] = i
+            end for
+            for i = 0 to 26
+                m.labels[i].text = m.order[i]
+                if m.first.DoesExist(m.order[i]) then m.labels[i].color = "0xFFFFFFFF" else m.labels[i].color = "0x4A5866FF"
+            end for
+            showFocus()
+            return true
+        end function
+
+        function move(p as object) as integer
+            dir = p.dir
+            n = m.order.Count()
+            i = m.pos
+            for tries = 1 to n
+                i = (i + dir + n) mod n
+                k = m.order[i]
+                if m.first.DoesExist(k) then
+                    m.pos = i
+                    showFocus()
+                    if dir < 0 then return m.last[k]
+                    return m.first[k]
+                end if
+            end for
+            return -1
+        end function
+
+        sub showFocus()
+            if m.labels = invalid then return
+            ' not choosing: the letter of the list's focused row
+            if not m.top.active then
+                idx = m.top.index
+                if idx >= 0 and idx < m.keys.Count() then
+                    k = m.keys[idx]
+                    for i = 0 to m.order.Count() - 1
+                        if m.order[i] = k then m.pos = i
+                    end for
+                end if
+            end if
+            m.focus.translation = [0, m.top0 + m.pos * m.rowH]
+            if m.top.active then m.focus.color = "0x2E9BFFFF" else m.focus.color = "0x2A3642FF"
+        end sub
+    ]]></script>
+</component>

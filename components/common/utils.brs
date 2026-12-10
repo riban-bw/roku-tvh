@@ -594,3 +594,12 @@ sub showHint(label as object, text as string)
     end for
     m.hintIcons[label.id] = icons
 end sub
+
+' The A-Z column's letter for a title (or sort key): "A".."Z", or "#" for
+' anything else (digits, symbols, accented letters).
+function azLetter(t as dynamic) as string
+    if t = invalid then return "#"
+    c = LCase(Left(t.Trim(), 1))
+    if c >= "a" and c <= "z" then return UCase(c)
+    return "#"
+end function

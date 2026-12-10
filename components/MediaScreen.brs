@@ -37,8 +37,11 @@ sub init()
     m.total = 0
     m.task = invalid
     m.playlist = []     ' tracks playing: items
-    m.playMap = []      ' list index (in the playing folder) of each of them
+    m.playOrder = []    ' the same tracks in the folder's order (m.playlist may be shuffled)
     m.playFolder = []   ' the folder stack they were played from
+    m.pendingUrl = ""   ' after opening a folder: focus this track
+    m.seekOnPlay = 0
+    m.gatherTask = invalid
     m.playingUrl = ""
     m.pendingFocus = -1
     m.gapless = false        ' playing one joined stream from the proxy (see startStream)
@@ -61,6 +64,10 @@ sub init()
     m.ovLabel = m.top.findNode("ovLabel")
     m.ovOpen = false
     m.focusTarget = m.list
+    m.az = m.top.findNode("az")
+    m.inAz = false
+    m.azIdx = -1
+    m.rowW = 1000
 end sub
 
 ' ---------- Public ----------
@@ -92,7 +99,7 @@ function activate(params as dynamic) as dynamic
         refreshRows()   ' back from the player
     else
         ' back from the home menu: the same folder, reloaded
-        m.stack.Peek().focus = m.list.itemFocused
+        m.stack.Peek().focus = focusIndex()
         openFolder()
     end if
     showNowPlaying()
@@ -110,6 +117,7 @@ sub openFolder()
     m.total = 0
     m.prevFocus = -1
     m.followSkip = false
+    if m.inAz then leaveAz()
     m.list.content = CreateObject("roSGNode", "ContentNode")
     m.message.text = "Loading..."
     m.message.visible = true
@@ -168,11 +176,19 @@ sub onPage(evt as object)
         if m.message.visible then m.message.text = "Nothing here."
         onItemFocused()
     end if
+    if m.pendingUrl <> "" then
+        i = listIndexOfUrl(m.pendingUrl)
+        if i >= 0 then
+            m.pendingUrl = ""
+            m.pendingFocus = i
+        end if
+    end if
     if m.pendingFocus > 0 and m.pendingFocus < m.items.Count() then
         m.ownJump = true
         m.list.jumpToItem = m.pendingFocus
         m.pendingFocus = -1
     end if
+    updateAz()
     showHeading()
     if res.items.Count() > 0 and got < m.total then loadPage(got)
 end sub
@@ -195,7 +211,7 @@ sub fillRow(c as object, it as object)
         p = resumePosition({ uuid: dlnaKey(it.url) })
         if p > 0 then badge = formatDuration(p)
     end if
-    fields = { line2: parts.Join("  -  "), badge: badge, badgeColor: "0x2E9BFFFF", w: 1000 }
+    fields = { line2: parts.Join("  -  "), badge: badge, badgeColor: "0x2E9BFFFF", w: m.rowW }
     if c.hasField("line2") then c.setFields(fields) else c.addFields(fields)
 end sub
 
@@ -232,7 +248,7 @@ sub showHeading()
     if n = 0 then
         m.count.text = m.server.name
     else
-        idx = m.list.itemFocused
+        idx = focusIndex()
         if idx < 0 then idx = 0
         m.count.text = (idx + 1).ToStr() + " of " + m.total.ToStr() + "   " + Chr(183) + "   " + m.server.name
     end if
@@ -240,8 +256,15 @@ end sub
 
 ' ---------- Details ----------
 
+' The focused row: the list's, or while choosing a letter the one jumped to
+' (an unfocused list only reports its new row once it has focus again).
+function focusIndex() as integer
+    if m.inAz and m.azIdx >= 0 then return m.azIdx
+    return m.list.itemFocused
+end function
+
 function focusedItem() as dynamic
-    i = m.list.itemFocused
+    i = focusIndex()
     if i < 0 or i >= m.items.Count() then return invalid
     return m.items[i]
 end function
@@ -270,6 +293,7 @@ sub onItemFocused()
             return
         end if
     end if
+    m.az.index = focusIndex()
     showHeading()
     showHints()
     it = focusedItem()
@@ -313,13 +337,13 @@ sub onItemSelected()
     it = focusedItem()
     if it = invalid then return
     if it.kind = "folder" then
-        m.stack.Peek().focus = m.list.itemFocused
+        m.stack.Peek().focus = focusIndex()
         m.stack.Push({ id: it.id, title: it.title, focus: 0 })
         openFolder()
     else if it.kind = "video" then
         playVideo(it)
     else if it.kind = "audio" then
-        if isPlaying(it) then openOverlay() else playTracks(m.list.itemFocused)
+        if isPlaying(it) then openOverlay() else playTracks(focusIndex())
     end if
 end sub
 
@@ -379,41 +403,154 @@ end function
 
 ' Play the folder's tracks from the one at list index idx.
 sub playTracks(idx as integer)
-    m.playlist = []
-    m.playMap = []
-    root = CreateObject("roSGNode", "ContentNode")
+    items = []
     startAt = 0
     for i = 0 to m.items.Count() - 1
         it = m.items[i]
         if it.kind = "audio" and it.url <> "" then
-            if i = idx then startAt = m.playlist.Count()
-            m.playlist.Push(it)
-            m.playMap.Push(i)
-            c = root.createChild("ContentNode")
-            c.url = it.url
-            c.title = it.title
-            c.streamFormat = mediaFormat(it.mime, it.url)
-            if it.art <> "" then c.HDPosterUrl = it.art
+            if i = idx then startAt = items.Count()
+            items.Push(it)
         end if
     end for
-    if m.playlist.Count() = 0 then return
-    m.playFolder = copyStack(m.stack)
-    m.playingUrl = m.playlist[startAt].url
-    m.playRoot = root
-    if gaplessPossible() then
-        startStream(startAt, 0)
-    else
-        startPlaylist(startAt)
+    startTracks(items, startAt, copyStack(m.stack), false)
+end sub
+
+' Play: a folder's tracks, and those of the folders in it (e.g. an album,
+' or all of an artist's albums), without opening it.
+sub playFolder(it as object)
+    if m.gatherTask <> invalid then m.gatherTask.unobserveField("response")
+    m.gatherTask = CreateObject("roSGNode", "DlnaTask")
+    m.gatherTask.observeField("response", "onGathered")
+    m.gatherTask.request = { action: "gather", control: m.server.control, id: it.id, title: it.title }
+    m.gatherTask.control = "RUN"
+    m.count.text = "Loading " + it.title + "..."
+end sub
+
+sub onGathered(evt as object)
+    if m.gatherTask = invalid or not m.gatherTask.isSameNode(evt.getRoSGNode()) then return
+    res = m.gatherTask.response
+    m.gatherTask = invalid
+    showHeading()
+    if res = invalid then return
+    if not res.ok then
+        showDialog(res.title, ["Could not read this folder.", res.error], ["OK"], invalid)
+        return
     end if
+    if res.items.Count() = 0 then
+        showDialog(res.title, ["There is no music in this folder."], ["OK"], invalid)
+        return
+    end if
+    folder = copyStack(m.stack)
+    folder.Push({ id: res.id, title: res.title, focus: 0 })
+    startTracks(res.items, 0, folder, true)
+end sub
+
+' Start a list of tracks at items[startAt] (in shuffle: that track first and
+' the rest in random order; anyStart: a random track first).
+sub startTracks(items as object, startAt as integer, folder as object, anyStart as boolean)
+    if items.Count() = 0 then return
+    m.playOrder = items
+    m.playFolder = folder
+    first = startAt
+    if shuffleOn() then
+        if anyStart then first = Rnd(items.Count()) - 1
+        m.playlist = shuffledFrom(items, first)
+        first = 0
+    else
+        m.playlist = items
+    end if
+    m.playingUrl = m.playlist[first].url
+    restartAt(first, 0)
     m.nowPlaying.visible = true
     showNowPlaying()
+    refreshRows()
     showHints()
 end sub
+
+' Play m.playlist from track idx, offset seconds in.
+sub restartAt(idx as integer, offset as float)
+    root = CreateObject("roSGNode", "ContentNode")
+    for each it in m.playlist
+        c = root.createChild("ContentNode")
+        c.url = it.url
+        c.title = it.title
+        c.streamFormat = mediaFormat(it.mime, it.url)
+        if it.art <> "" then c.HDPosterUrl = it.art
+    end for
+    m.playRoot = root
+    m.seekOnPlay = 0
+    if gaplessPossible() then
+        startStream(idx, offset)
+    else
+        startPlaylist(idx)
+        if offset > 1 then m.seekOnPlay = offset   ' once it plays
+    end if
+end sub
+
+' ---------- Shuffle ----------
+
+function shuffleOn() as boolean
+    return regRead("tvh_config", "shuffle", "off") = "on"
+end function
+
+' items[first], then the others in random order.
+function shuffledFrom(items as object, first as integer) as object
+    rest = []
+    for i = 0 to items.Count() - 1
+        if i <> first then rest.Push(items[i])
+    end for
+    for i = rest.Count() - 1 to 1 step -1
+        j = Rnd(i + 1) - 1
+        t = rest[i]
+        rest[i] = rest[j]
+        rest[j] = t
+    end for
+    out = [items[first]]
+    out.Append(rest)
+    return out
+end function
+
+' Shuffle on or off while playing: the track playing carries on from where
+' it is, followed by the rest in the new order.
+sub toggleShuffle()
+    on = not shuffleOn()
+    if on then regWrite("tvh_config", "shuffle", "on") else regWrite("tvh_config", "shuffle", "off")
+    cur = currentTrack()
+    if cur = invalid or m.playOrder.Count() < 2 then return
+    here = trackPos()
+    paused = m.audio.state = "paused"
+    if on then
+        first = 0
+        for i = 0 to m.playOrder.Count() - 1
+            if m.playOrder[i].url = cur.url then first = i
+        end for
+        m.playlist = shuffledFrom(m.playOrder, first)
+        idx = 0
+    else
+        m.playlist = m.playOrder
+        idx = 0
+        for i = 0 to m.playlist.Count() - 1
+            if m.playlist[i].url = cur.url then idx = i
+        end for
+    end if
+    restartAt(idx, here)
+    if paused then m.audio.control = "pause"
+    showNowPlaying()
+end sub
+
+' Index in the list shown of the track with this url, or -1.
+function listIndexOfUrl(url as string) as integer
+    for i = 0 to m.items.Count() - 1
+        if m.items[i].url = url then return i
+    end for
+    return -1
+end function
 
 ' The Roku's own playlist: a short gap between tracks.
 sub startPlaylist(startAt as integer)
     m.gapless = false
     m.audio.control = "stop"
+    m.audio.setHttpAgent(CreateObject("roHttpAgent"))   ' no login from the proxy stream goes to the media server
     m.audio.content = m.playRoot
     m.audio.contentIsPlaylist = true
     m.audio.nextContentIndex = startAt
@@ -464,6 +601,7 @@ sub startStream(idx as integer, offset as float)
     c.streamFormat = "flac"
     if cfg.user <> "" then c.HttpHeaders = ["Authorization:" + basicAuthHeader(cfg)]
     m.audio.control = "stop"
+    m.audio.setHttpAgent(CreateObject("roHttpAgent"))   ' see PlayerScreen's setVideoContent
     m.audio.contentIsPlaylist = false
     m.audio.content = c
     m.audio.control = "play"
@@ -543,11 +681,6 @@ function focusOnPlaying() as boolean
     return m.mode = "music" and isPlaying(focusedItem())
 end function
 
-' Whether the list shows the folder the music was played from.
-function inPlayFolder() as boolean
-    return m.playFolder.Count() > 0 and m.stack.Count() > 0 and m.playFolder.Peek().id = m.stack.Peek().id
-end function
-
 function stopAudio(params as dynamic) as dynamic
     stopMusic()
     return true
@@ -582,9 +715,10 @@ sub skipTrack(dir as integer)
     if i >= m.playlist.Count() then return
     if m.gapless then
         startStream(i, 0)
-        if follow and inPlayFolder() and m.playMap[i] < m.items.Count() then
+        li = listIndexOfUrl(m.playlist[i].url)
+        if follow and li >= 0 then
             m.ownJump = true
-            m.list.jumpToItem = m.playMap[i]
+            m.list.jumpToItem = li
         end if
         m.playingUrl = m.playlist[i].url
         showNowPlaying()
@@ -620,14 +754,21 @@ sub goToPlaying()
     if m.mode <> "music" then return
     cur = currentTrack()
     if cur = invalid then return
-    idx = m.playMap[playIndex()]
-    if inPlayFolder() and idx < m.items.Count() then
+    if m.inAz then leaveAz()
+    idx = listIndexOfUrl(cur.url)
+    if idx >= 0 then
         m.ownJump = true
         m.list.jumpToItem = idx
         return
     end if
+    ' the folder it was played from, or the one inside it that holds it
     m.stack = copyStack(m.playFolder)
-    m.stack.Peek().focus = idx
+    if cur.parent <> invalid and cur.parent <> "" and cur.parent <> m.stack.Peek().id then
+        t = cur.album
+        if t = "" then t = "..."
+        m.stack.Push({ id: cur.parent, title: t, focus: 0 })
+    end if
+    m.pendingUrl = cur.url
     openFolder()
 end sub
 
@@ -642,6 +783,10 @@ sub onAudioState()
         m.gaplessBroken = true
         startPlaylist(playIndex())
         return
+    end if
+    if st = "playing" and m.seekOnPlay > 0 then
+        m.audio.seek = m.seekOnPlay
+        m.seekOnPlay = 0
     end if
     if st = "finished" then
         m.playlist = []
@@ -661,9 +806,9 @@ sub onAudioIndex()
     cur = currentTrack()
     if cur <> invalid then
         fi = focusedItem()
-        if fi <> invalid and fi.url = m.playingUrl and m.playingUrl <> cur.url and inPlayFolder() then
-            idx = m.playMap[playIndex()]
-            if idx < m.items.Count() then
+        if fi <> invalid and fi.url = m.playingUrl and m.playingUrl <> cur.url then
+            idx = listIndexOfUrl(cur.url)
+            if idx >= 0 then
                 m.ownJump = true
                 m.list.jumpToItem = idx
             end if
@@ -746,6 +891,7 @@ sub openOverlay()
         { id: "playpause", icon: "pause", label: "Pause" }
         { id: "fwd", icon: "ffwd", label: "Forward " + m.step.ToStr() + " s" }
         { id: "next", icon: "stepfwd", label: "Next track" }
+        { id: "shuffle", icon: "shuffle", label: "Shuffle" }
         { id: "stop", icon: "stop", label: "Stop" }
     ]
     m.ovButtons.removeChildrenIndex(m.ovButtons.getChildCount(), 0)
@@ -798,6 +944,15 @@ sub updateOverlayButtons()
                 d.label = "Pause"
             end if
         end if
+        if d.id = "shuffle" then
+            if shuffleOn() then
+                d.label = "Shuffle: on (random order)"
+                m.ovIcon[i].opacity = 1
+            else
+                d.label = "Shuffle: off (in order)"
+                m.ovIcon[i].opacity = 0.4
+            end if
+        end if
         if i = m.ovIdx then m.ovBg[i].color = "0x2E9BFFFF" else m.ovBg[i].color = "0xFFFFFF26"
     end for
     m.ovLabel.text = m.ovDefs[m.ovIdx].label
@@ -824,6 +979,8 @@ function onOverlayKey(key as string) as boolean
             stepTrack(1)
         else if id = "next" then
             skipTrack(1)
+        else if id = "shuffle" then
+            toggleShuffle()
         else if id = "stop" then
             stopMusic()
             return true
@@ -844,6 +1001,106 @@ function onOverlayKey(key as string) as boolean
     return true   ' nothing reaches the list underneath
 end function
 
+' ---------- A-Z column ----------
+' Shown beside folders the server lists in A-Z order that are longer than
+' a screen (artists, albums...), not an album's tracks. See AzColumn.
+
+sub updateAz()
+    n = m.items.Count()
+    keys = []
+    outI = 0   ' rows out of A-Z order, ignoring case
+    outC = 0   ' the same, comparing case (MiniDLNA puts "ABC" before "Abc")
+    prevI = ""
+    prevC = ""
+    maxOrd = 0
+    for i = 0 to n - 1
+        raw = m.items[i].title.Trim()
+        t = LCase(raw)
+        if i > 0 and t < prevI then outI = outI + 1
+        if i > 0 and raw < prevC then outC = outC + 1
+        prevI = t
+        prevC = raw
+        ' a row outside the A-Z run (e.g. lower-case titles the server lists
+        ' after Z) is left out of the letters
+        k = azLetter(t)
+        o = 0
+        if k <> "#" then o = Asc(k) - 64
+        if o < maxOrd then
+            k = ""
+        else
+            maxOrd = o
+        end if
+        keys.Push(k)
+    end for
+    out = outI
+    if outC < out then out = outC
+    show = n > 14 and out <= n / 50
+    if show <> m.az.visible then
+        m.az.visible = show
+        if show then
+            m.list.translation = [164, 140]
+            m.list.itemSize = [926, 110]
+            m.rowW = 926
+        else
+            if m.inAz then leaveAz()
+            m.list.translation = [90, 140]
+            m.list.itemSize = [1000, 110]
+            m.rowW = 1000
+        end if
+        refreshRows()
+        showHints()
+    end if
+    if show then
+        m.az.callFunc("setItems", { keys: keys, desc: false })
+        m.az.index = focusIndex()
+    end if
+end sub
+
+sub enterAz()
+    if m.items.Count() = 0 then return
+    m.inAz = true
+    m.azIdx = -1
+    m.az.active = true
+    m.az.setFocus(true)   ' keys come to this screen, not the list
+    showHints()
+end sub
+
+sub leaveAz()
+    if m.azIdx >= 0 and m.azIdx <> m.list.itemFocused then m.ownJump = true   ' the list catching up is not a page key
+    m.inAz = false
+    m.azIdx = -1
+    m.az.active = false
+    if m.top.visible and not m.ovOpen then m.list.setFocus(true)
+    showHints()
+end sub
+
+sub moveAz(dir as integer)
+    idx = m.az.callFunc("move", { dir: dir })
+    if idx < 0 then return
+    m.azIdx = idx
+    m.list.jumpToItem = idx
+    onItemFocused()   ' the details follow
+end sub
+
+function onAzKey(key as string) as boolean
+    if key = "up" or key = "rewind" then
+        moveAz(-1)
+    else if key = "down" or key = "fastforward" then
+        moveAz(1)
+    else if key = "right" or key = "back" then
+        leaveAz()
+    else if key = "OK" then
+        leaveAz()
+        onItemSelected()
+    else if key = "play" then
+        leaveAz()
+        playKey()
+    else if key = "replay" then
+        goToPlaying()
+    end if
+    return true
+end function
+
 ' ---------- Hints and keys ----------
 
 sub showHints()
@@ -851,21 +1108,49 @@ sub showHints()
         showHint(m.hint, "{left}{right}  choose      OK  select      {play}  pause / resume      {rew}{fwd}  previous / next track      {replay}  back " + m.step.ToStr() + " s      {back}  close")
         return
     end if
+    if m.inAz then
+        showHint(m.hint, "{up}{down}  Letter      {right}  To the list      OK  Open / play      {back}  To the list")
+        return
+    end if
     back = "{back}  Up a folder"
     if m.stack.Count() <= 1 then back = "{back}  Home"
-    if m.mode <> "music" or m.playlist.Count() = 0 then
-        showHint(m.hint, "OK  Open / play      {rew}{fwd}  Page      " + back)
+    az = ""
+    if m.az.visible then az = "{left}  A-Z      "
+    it = focusedItem()
+    playIt = "{play}  Pause / resume      "
+    if m.mode = "music" and it <> invalid and it.kind = "folder" then
+        playIt = "{play}  Play all      "
+    else if m.playlist.Count() = 0 then
+        playIt = ""
+    end if
+    if m.mode <> "music" then
+        showHint(m.hint, "OK  Open / play      " + az + "{rew}{fwd}  Page      " + back)
     else if focusOnPlaying() then
         showHint(m.hint, "OK  Controls      {play}  Pause / resume      {left}{right}  Back / forward " + m.step.ToStr() + " s      {rew}{fwd}  Previous / next track      " + back)
+    else if m.playlist.Count() = 0 then
+        showHint(m.hint, "OK  Open / play      " + playIt + az + "{rew}{fwd}  Page      " + back)
     else
-        showHint(m.hint, "OK  Open / play      {play}  Pause / resume      {replay}  Go to playing track      {rew}{fwd}  Page      " + back)
+        showHint(m.hint, "OK  Open / play      " + playIt + "{replay}  Go to playing track      " + az + "{rew}{fwd}  Page      " + back)
+    end if
+end sub
+
+' Play/Pause: on a music folder, play all of it; otherwise pause / resume
+' the music, or (with none) the same as OK.
+sub playKey()
+    it = focusedItem()
+    if m.mode = "music" and it <> invalid and it.kind = "folder" then
+        playFolder(it)
+    else if m.mode = "music" and m.playlist.Count() > 0 then
+        toggleMusic()
+    else
+        onItemSelected()
     end if
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if m.ovOpen then return onOverlayKey(key)
-    music = m.mode = "music" and m.playlist.Count() > 0
+    if m.inAz then return onAzKey(key)
     onTrack = focusOnPlaying()
     if key = "back" then
         if m.stack.Count() > 1 then
@@ -877,7 +1162,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         end if
         return true
     else if key = "play" then
-        if music then toggleMusic() else onItemSelected()
+        playKey()
         return true
     else if key = "options" then
         stopMusic()
@@ -888,6 +1173,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
     else if key = "left" or key = "right" then
         if onTrack then
             if key = "left" then stepTrack(-1) else stepTrack(1)
+        else if key = "left" and m.az.visible then
+            enterAz()
         end if
         return true
     else if key = "rewind" or key = "fastforward" then
