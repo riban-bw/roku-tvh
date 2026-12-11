@@ -362,10 +362,6 @@ sub onChannelSelected()
     if ch = invalid then return
     m.chanActions = ["live"]
     labels = ["Watch live"]
-    if not m.gridMode and m.programs.content <> invalid and m.programs.content.getChildCount() > 0 then
-        labels.Push("Programmes")
-        m.chanActions.Push("programs")
-    end if
     addGuideActions(labels, m.chanActions, invalid)
     title = ch.name
     if ch.number <> invalid and ch.number > 0 then title = ch.number.ToStr() + "  " + ch.name
