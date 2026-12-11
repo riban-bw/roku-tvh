@@ -70,7 +70,7 @@
             <Rectangle id="ovFill" translation="[740,640]" width="0" height="10" color="0x2E9BFFFF" />
             <Label id="ovPos" translation="[740,664]" width="500" font="font:SmallSystemFont" color="0xD8DEE4FF" />
             <Label id="ovDur" translation="[1270,664]" width="500" horizAlign="right" font="font:SmallSystemFont" color="0xD8DEE4FF" />
-            <Rectangle translation="[0,770]" width="1920" height="130" color="0x000000A8" />
+            <Rectangle translation="[0,770]" width="1920" height="130" color="0xFFFFFF10" />
             <Group id="ovButtons" translation="[0,782]" />
             <Label id="ovLabel" translation="[0,868]" width="1920" horizAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
         </Group>
