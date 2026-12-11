@@ -251,7 +251,7 @@ function soapBrowse(control as string, id as string, flag as string, start as in
     body = body + "<s:Body><u:Browse xmlns:u=" + q("urn:schemas-upnp-org:service:ContentDirectory:1") + ">"
     body = body + "<ObjectID>" + xmlEscape(id) + "</ObjectID><BrowseFlag>" + flag + "</BrowseFlag><Filter>*</Filter>"
     body = body + "<StartingIndex>" + start.ToStr() + "</StartingIndex><RequestedCount>" + count.ToStr() + "</RequestedCount>"
-    body = body + "<SortCriteria></SortCriteria></u:Browse></s:Body></s:Envelope>"
+    body = body + "<SortCriteria>+dc:title</SortCriteria></u:Browse></s:Body></s:Envelope>"
     r = httpPost(control, body, ["SOAPAction:" + q("urn:schemas-upnp-org:service:ContentDirectory:1#Browse"), "Content-Type:text/xml; charset=" + q("utf-8")])
     if r.code <> 200 then return { ok: false, error: "The media server did not answer (" + r.code.ToStr() + ")." }
     env = CreateObject("roXMLElement")
