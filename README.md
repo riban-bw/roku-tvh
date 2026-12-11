@@ -279,3 +279,7 @@ components/ApiTask.*            HTTP calls to tvheadend (list, delete, play URL)
 components/common/              shared helpers (registry, formatting, dialogs, disk usage, timer editor, new timer, time picking)
 tools/make_images.py            regenerates icons/splash
 ```
+
+## Gratitude
+
+If you find this app useful, feel free to make a gesture of your appreciation by [buying me a coffee](https://buymeacoffee.com/riban).
