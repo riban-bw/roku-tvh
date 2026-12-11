@@ -1,8 +1,8 @@
 title=VDR
 subtitle=Recordings, timers and live TV from tvheadend
-major_version=1
-minor_version=0
-build_version=1
+major_version=0
+minor_version=1
+build_version=2
 
 mm_icon_focus_hd=pkg:/images/icon_focus_hd.png
 mm_icon_focus_fhd=pkg:/images/icon_focus_fhd.png
@@ -13,3 +13,5 @@ splash_min_time=500
 
 ui_resolutions=fhd
 bs_const=DEBUG=false
+
+rsg_version=1.3

@@ -4,3 +4,4 @@ out/
 # Python
 __pycache__/
 *.pyc
+.dev_details
