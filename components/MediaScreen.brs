@@ -1091,7 +1091,6 @@ function onAzKey(key as string) as boolean
         leaveAz()
     else if key = "OK" then
         leaveAz()
-        onItemSelected()
     else if  key = "back" then
         return false
     else if key = "play" then

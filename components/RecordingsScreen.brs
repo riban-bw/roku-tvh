@@ -345,7 +345,7 @@ sub updateLetterColumn(recs as object)
     else
         m.list.translation = [90, 140]
         m.list.itemSize = [1000, 110]
-        if m.inLetters then leaveLetters()
+        if m.inLetters then leaveAz()
         return
     end if
     keys = []
@@ -364,7 +364,7 @@ sub enterLetters()
     showHint(m.hint, "{up}{down}  Letter      {right}  OK  To the list      {play}  Resume / play      {back}  To the list")
 end sub
 
-sub leaveLetters()
+sub leaveAz()
     m.inLetters = false
     m.letterIdx = -1
     m.az.active = false
@@ -374,7 +374,7 @@ end sub
 
 ' Up: the last recording under the letter above; Down: the first under the
 ' letter below (see AzColumn).
-sub moveLetter(dir as integer)
+sub moveAz(dir as integer)
     idx = m.az.callFunc("move", { dir: dir })
     if idx < 0 then return
     m.letterIdx = idx
@@ -384,23 +384,23 @@ end sub
 
 function onAzKey(key as string) as boolean
     if key = "up" then
-        moveLetter(-1)
+        moveAz(-1)
     else if key = "down" then
-        moveLetter(1)
+        moveAz(1)
     else if key = "right" or key = "OK" then
-        leaveLetters()
+        leaveAz()
     else if key = "back" then
         return false
     else if key = "play" then
         node = currentNode()
         if node <> invalid then requestPlay(node, node.resumePos)
     else if key = "options" then
-        leaveLetters()
+        leaveAz()
         showOptions()
     else if key = "rewind" then
-        moveLetter(-1)
+        moveAz(-1)
     else if key = "fastforward" then
-        moveLetter(1)
+        moveAz(1)
     end if
     return true
 end function
