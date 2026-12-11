@@ -119,7 +119,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         m.top.choose = m.items[m.index].id
         return true
     else if key = "back" then
-        showDialog("Exit VDR?", [], ["Exit", "Cancel"], onExitChoice, 0)
+        showDialog("Exit Tvheadend client?", [], ["Exit", "Cancel"], onExitChoice, 0)
         return true
     end if
     return false

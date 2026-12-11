@@ -1,6 +1,6 @@
-# VDR for Roku
+# Tvheadend client for Roku
 
-VDR is a Roku SceneGraph channel for tvheadend. Use it to browse and watch finished recordings, manage timers, and watch live TV.
+riban Tvheadend Client is a Roku SceneGraph channel for tvheadend. Use it to browse and watch finished recordings, manage timers, and watch live TV.
 
 | | |
 |---|---|

@@ -25,7 +25,7 @@ def draw(w, h, path, sub=True):
     d.polygon([(cx - t * 0.7, cy - t), (cx - t * 0.7, cy + t), (cx + t, cy)], fill=(255, 255, 255))
     if sub:
         f = font(int(h * 0.10))
-        text = "VDR"
+        text = "Tvheadend"
         tw = d.textlength(text, font=f)
         d.text(((w - tw) / 2, cy + s * 0.62), text, font=f, fill=(255, 255, 255))
     im.save(os.path.join(OUT, path))
