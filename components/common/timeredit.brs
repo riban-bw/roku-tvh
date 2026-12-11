@@ -84,8 +84,6 @@ sub showTimerMenu(sel as integer)
         labels.Push("Cancel timer")
         m.timerActions.Push("delete")
     end if
-    labels.Push("Close")
-    m.timerActions.Push("close")
     title = t.title
     if m.editDirty then title = title + "  (unsaved)"
     showDialog(title, lines, labels, onTimerMenu, sel)
@@ -130,8 +128,6 @@ sub onTimerMenu(idx as integer)
             if m.priorities[i].v = m.edit.pri then sel = i
         end for
         showDialog("Priority", [], labels, onTimerPriorityChoice, sel)
-    else if action = "close" then
-        timerEditFinished(false)
     else if action = "save" then
         saveTimerEdit()
     else if action = "delete" then
