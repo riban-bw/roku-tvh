@@ -1087,11 +1087,13 @@ function onAzKey(key as string) as boolean
         moveAz(-1)
     else if key = "down" or key = "fastforward" then
         moveAz(1)
-    else if key = "right" or key = "back" then
+    else if key = "right" then
         leaveAz()
     else if key = "OK" then
         leaveAz()
         onItemSelected()
+    else if  key = "back" then
+        return false
     else if key = "play" then
         leaveAz()
         playKey()
@@ -1150,7 +1152,7 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if m.ovOpen then return onOverlayKey(key)
-    if m.inAz then return onAzKey(key)
+    if m.inAz and onAzKey(key) return true
     onTrack = focusOnPlaying()
     if key = "back" then
         if m.stack.Count() > 1 then

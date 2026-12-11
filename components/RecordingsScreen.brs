@@ -382,13 +382,15 @@ sub moveLetter(dir as integer)
     onItemFocused()   ' the details follow
 end sub
 
-function onLetterKey(key as string) as boolean
+function onAzKey(key as string) as boolean
     if key = "up" then
         moveLetter(-1)
     else if key = "down" then
         moveLetter(1)
-    else if key = "right" or key = "OK" or key = "back" then
+    else if key = "right" or key = "OK" then
         leaveLetters()
+    else if key = "back" then
+        return false
     else if key = "play" then
         node = currentNode()
         if node <> invalid then requestPlay(node, node.resumePos)
@@ -895,7 +897,7 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
-    if m.inLetters then return onLetterKey(key)
+    if m.inLetters and onAzKey(key) return true
     if m.searchOpen then
         ' keys the keyboard did not use (Left arrives from its left edge)
         if key = "back" then
