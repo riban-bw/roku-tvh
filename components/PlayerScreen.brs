@@ -64,7 +64,6 @@ sub init()
     m.seekTimer = m.top.findNode("seekTimer")
     m.seekTimer.observeField("fire", "onSeekTimer")
 
-    m.scanSpeeds = [2, 4, 8, 16, 32, 64, 128]
     m.barWidth = 1740
     m.focusTarget = m.top
     m.active = false
@@ -111,6 +110,9 @@ function start(req as object) as dynamic
     m.lastSaved = startPos
     m.scanSpeed = 0
     m.scanPos = 0
+    m.scanWasPlaying = false
+    m.scanWasMuted = false
+    m.scanPreviewSeeking = false
     m.pendingSeek = -1
     m.seekVerify = -1
     m.seekChecks = 0
@@ -378,7 +380,7 @@ sub onVideoState()
         m.proxyRetries = 0
         if m.zoomKey = "" then loadZoom()
         if m.pauseOnPlay then
-            ' a step made while paused: show the new frame, stay paused
+            ' A seek preview must stop on the requested frame.
             m.pauseOnPlay = false
             m.video.control = "pause"
         end if
@@ -388,6 +390,7 @@ sub onVideoState()
         m.retries = 0
     else if state = "paused" then
         m.paused = true
+        m.scanPreviewSeeking = false
         m.loading.visible = false
         savePos()
     else if state = "buffering" then
@@ -569,6 +572,7 @@ sub togglePause()
         return
     end if
     if m.scanSpeed <> 0 then
+        ' Play ends preview and restores the state from before scanning.
         commitScan()
     else if m.pendingSeek >= 0 then
         commitSeek()
@@ -885,14 +889,12 @@ sub commitSeek()
     doSeek(t, m.paused)
 end sub
 
-' keepPaused: the jump was made while paused, so stay paused on the new frame
 sub doSeek(t as float, keepPaused = false as boolean)
     m.position = t
-    m.loading.visible = true
+    m.loading.visible = false
     m.pauseOnPlay = keepPaused
     if not canSeek() then
-        ' tvheadend play tickets expire after a few minutes, and the Roku
-        ' then cannot fetch the new part of the file: get a fresh ticket.
+        ' tvheadend play ticket may have expired
         reloadAt(t)
     else
         m.seekVerify = t
@@ -924,74 +926,98 @@ end sub
 
 ' ---------- Scanning (FF / RW) ----------
 
+' Rewind and fast-forward share the same preview seek mechanism as step.
+' The player is paused between previews
 sub scan(dir as integer)
     if m.scanSpeed = 0 then
+        ' Not seekding - remember whether playback was running before the first preview.
+        m.scanWasPlaying = m.playing and not m.paused
+        m.scanWasMuted = m.video.mute
         m.scanPos = m.position
         if m.pendingSeek >= 0 then m.scanPos = m.pendingSeek
-        m.pendingSeek = -1
-        m.seekVerify = -1
-        m.seekTimer.control = "stop"
         m.scanFrom = m.scanPos
-        m.scanTicks = 0
-        ' Keep playing (muted) and jump to the scan position every couple of
-        ' seconds, so the picture follows the scan.
-        m.video.mute = true
-        m.pauseOnPlay = false
-        if m.paused then m.video.control = "resume"
-        if not m.viaProxy and not canSeek() then reloadAt(m.scanPos)   ' fresh ticket for the previews
-        m.scanSpeed = dir * m.scanSpeeds[0]
-        m.scanTimer.control = "start"
-    else if Sgn(m.scanSpeed) = dir then
-        cur = Abs(m.scanSpeed)
-        nextSpeed = cur
-        for each s in m.scanSpeeds
-            if s > cur then
-                nextSpeed = s
-                exit for
-            end if
-        end for
-        m.scanSpeed = dir * nextSpeed
-    else
-        m.scanSpeed = dir * m.scanSpeeds[0]
-    end if
-end sub
+        m.pendingSeek = -1
+        m.seekTimer.control = "stop"
+        m.seekVerify = -1
+        m.scanPreviewSeeking = false
+        if dir > 0 then
+            m.scanSpeed = 2
+        else
+            m.scanSpeed = -1
+        endif
 
-sub onScanTick()
-    if m.scanSpeed = 0 then return
-    t = m.scanPos + m.scanSpeed * 0.5
-    m.scanPos = clampPos(t)
-    if m.scanPos <> t then
-        commitScan()   ' hit the start or end
-        return
-    end if
-    m.scanTicks = m.scanTicks + 1
-    if m.viaProxy then
-        ' the proxy cannot seek: restart its conversion at the scan point
-        ' every few seconds so the picture follows (it takes a second or two)
-        if m.scanTicks mod 8 = 0 then
-            m.video.control = "stop"
-            loadStream(Int(m.scanPos))
+        ' Stop playback before beginning the sequence of still-frame seeks.
+        if m.playing and not m.paused then m.video.control = "pause"
+        m.video.mute = true
+        m.scanTimer.control = "stop"
+        m.scanTimer.control = "start"
+    else if dir > 0 then
+        if m.scanSpeed > 0 then
+            if m.scanSpeed >= 128 then return
+            m.scanSpeed = m.scanSpeed * 2
+        else if m.scanSpeed < -1 then
+            m.scanSpeed = m.ScanSpeed / 2
+        else
+            m.scanSpeed = 2
         end if
-    else if m.scanTicks mod 4 = 0 and canSeek() and m.playing then
-        m.video.seek = m.scanPos   ' preview frame
-        if m.paused then m.video.control = "resume"
+    else
+        if m.scanSpeed < 0 then
+            if m.scanSpeed >= -128 then return
+            m.scanSpeed = m.ScanSpeed * 2
+        else if m.scanSpeed > 2
+            m.scanSpeed = m.scanSpeed / 2
+        else
+            m.scanSpeed = -1
+        end if
     end if
     updateOsd()
 end sub
 
-sub commitScan()
-    m.scanSpeed = 0
-    m.scanTimer.control = "stop"
-    m.video.mute = false
-    doSeek(m.scanPos)
+sub onScanTick()
+    if m.scanSpeed = 0 or not m.active then return
+
+    ' Do not issue another seek while the Roku is still completing the last one
+    ' The next timer tick will try again.
+    if m.scanPreviewSeeking then return
+
+    nextPos = clampPos(m.scanPos + m.scanSpeed)
+    if nextPos = m.scanPos then
+        commitScan()
+        return
+    end if
+
+    m.scanPos = nextPos
+    m.scanPreviewSeeking = true
+    doSeek(m.scanPos, true)
+    updateOsd()
 end sub
 
-' Back during a scan: return to where the scan started.
-sub cancelScan()
+' OK confirms the preview. Preserve whether playback was running beforehand.
+sub commitScan()
+    if m.scanSpeed = 0 then return
+    target = m.scanPos
+    wasPlaying = m.scanWasPlaying
+    wasMuted = m.scanWasMuted
+
     m.scanSpeed = 0
     m.scanTimer.control = "stop"
-    m.video.mute = false
-    doSeek(m.scanFrom)
+    m.scanPreviewSeeking = false
+    doSeek(target, not wasPlaying)
+    m.video.mute = wasMuted
+    updateOsd()
+end sub
+
+' Back cancels the preview and returns to the original position/state.
+sub cancelScan()
+    if m.scanSpeed = 0 then return
+    target = m.scanFrom
+    wasPlaying = m.scanWasPlaying
+
+    m.scanSpeed = 0
+    m.scanTimer.control = "stop"
+    m.scanPreviewSeeking = false
+    doSeek(target, not wasPlaying)
+    updateOsd()
 end sub
 
 ' ---------- Info ----------
@@ -1134,9 +1160,15 @@ sub showMediaInfo()
     si = m.video.streamInfo
     if type(si) = "roAssociativeArray" then
         br = toNum(si.streamBitrate)
-        if br > 0 and not m.viaProxy then addLine(lines, "Stream bitrate", fmt1(br / 1000000.0) + " Mbit/s")
+        if br > 0 and not m.viaProxy then
+            brm = brm / 1000000.0
+            addLine(lines, "Stream bitrate", fmt1(brm) + " Mbit/s")
+        endif
         mb = toNum(si.measuredBitrate)
-        if mb > 0 then addLine(lines, "Network speed", fmt1(mb / 1000000.0) + " Mbit/s")
+        if mb > 0 then
+            mbm = mb / 1000000.0
+            addLine(lines, "Network speed", fmt1(mbm) + " Mbit/s")
+        endif
     end if
     tracks = m.video.availableAudioTracks
     if type(tracks) = "roArray" and tracks.Count() > 0 then
@@ -1267,7 +1299,7 @@ sub updateOsd()
         else
             m.osdState.text = "Skip back " + formatDuration(-delta)
         end if
-    else if m.loading.visible then
+    else if m.loading.visible and m.scanSpeed = 0 then
         m.osdState.text = "Loading"
     else if m.paused then
         m.osdState.text = "Paused"
