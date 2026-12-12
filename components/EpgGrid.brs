@@ -53,7 +53,13 @@ sub gridInit()
         lbl.vertAlign = "center"
         lbl.font = "font:SmallSystemFont"
         blocks = m.gridRowsNode.createChild("Group")
-        m.gridRowNodes.Push({ bg: bg, label: lbl, blocks: blocks, y: y })
+        dot = m.gridRowsNode.createChild("Poster")
+        dot.uri = "pkg:/images/rec_dot.png"
+        dot.translation = [m.gChanX + 14, y + (m.gRowH - 16) / 2]
+        dot.width = 16
+        dot.height = 16
+        dot.visible = false
+        m.gridRowNodes.Push({ bg: bg, label: lbl, blocks: blocks, y: y, dot: dot })
     end for
 end sub
 
@@ -388,6 +394,17 @@ sub gridDrawRow(row as object, idx as integer, pps as float, gEnd as integer)
     row.bg.visible = true
     if focusedRow then row.bg.color = "0x2A4560FF" else row.bg.color = "0x18242FFF"
     if ch.number > 0 then row.label.text = ch.number.ToStr() + "  " + ch.name else row.label.text = ch.name
+    if m.nowInfo.recording.DoesExist(ch.uuid) then
+        if idx = 1 then print "REC"
+        row.dot.visible = true
+        row.label.translation = [m.gChanX + 38, y]
+        row.label.width = m.gChanW - 48
+    else
+        if idx = 1 then print "STOP"
+        row.dot.visible = false
+        row.label.translation = [m.gChanX + 14, y]
+        row.label.width = m.gChanW - 24
+    end if
     if focusedRow then row.label.color = "0xFFFFFFFF" else row.label.color = "0xD8DEE4FF"
     blocks = row.blocks
     evs = gridEvents(idx)
