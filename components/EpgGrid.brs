@@ -395,12 +395,10 @@ sub gridDrawRow(row as object, idx as integer, pps as float, gEnd as integer)
     if focusedRow then row.bg.color = "0x2A4560FF" else row.bg.color = "0x18242FFF"
     if ch.number > 0 then row.label.text = ch.number.ToStr() + "  " + ch.name else row.label.text = ch.name
     if m.nowInfo.recording.DoesExist(ch.uuid) then
-        if idx = 1 then print "REC"
         row.dot.visible = true
         row.label.translation = [m.gChanX + 38, y]
         row.label.width = m.gChanW - 48
     else
-        if idx = 1 then print "STOP"
         row.dot.visible = false
         row.label.translation = [m.gChanX + 14, y]
         row.label.width = m.gChanW - 24
