@@ -533,7 +533,7 @@ sub toggleShuffle()
             if m.playlist[i].url = cur.url then idx = i
         end for
     end if
-    restartAt(idx, here)
+    'restartAt(idx, here)
     if paused then m.audio.control = "pause"
     showNowPlaying()
 end sub
