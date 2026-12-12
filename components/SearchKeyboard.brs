@@ -75,10 +75,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
     else if key = "down" and row >= lastRow then
         m.grid.jumpToItem = col
         return true
-    else if key = "rewind" then
+    else if key = "replay" then
         if Len(m.typed) > 0 then setText(Left(m.typed, Len(m.typed) - 1))
         return true
-    else if key = "fastforward" then
+    else if key = "play" then
         if m.typed <> "" and Right(m.typed, 1) <> " " then setText(m.typed + " ")
         return true
     end if

@@ -58,7 +58,7 @@ Searching works the same way on every screen. The keyboard sits beside the list,
 - **Moving between them:** the arrow towards the list (Left at the keyboard's left edge, or Right in the TV guide) moves to the results. The opposite arrow on the list goes back to the keyboard.
 - **Back on the keyboard:** in Recordings and Timers, cancels the search and shows the full list again. In the TV guide it moves to the results and keeps them.
 - **Back on the results:** ends the search.
-- **Keys on the keyboard:** ✱ clears the text, **Up/Down** wrap between the top and bottom rows, **Rewind** deletes a letter and **Fast Forward** types a space.
+- **Keys on the keyboard:** ✱ clears the text, **Up/Down** wrap between the top and bottom rows, **Rewind** and **Fast Forward** act as page up and down, **Replay** deletes a letter and **Play** types a space.
 
 In Recordings and Timers the keyboard takes the place of the details panel on the right, and stays there while you look through the results; the details come back when the search ends. In the TV guide it takes the place of the channel list on the left.
 
