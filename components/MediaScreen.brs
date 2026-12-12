@@ -1139,7 +1139,7 @@ end sub
 ' the music, or (with none) the same as OK.
 sub playKey()
     it = focusedItem()
-    if m.mode = "music" and it <> invalid and it.kind = "folder" then
+    if m.mode = "music" and m.audio.state <> "playing" and m.audio.state <> "buffering" and it <> invalid and it.kind = "folder" then
         playFolder(it)
     else if m.mode = "music" and m.playlist.Count() > 0 then
         toggleMusic()
