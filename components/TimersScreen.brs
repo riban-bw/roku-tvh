@@ -259,7 +259,7 @@ sub startSearch()
     m.searchPanel.visible = true
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
-    showHint(m.hint, "Matches title, episode and description      {left}  Results      {back}  Cancel search      {rew}  Delete      {fwd}  Space      *  Clear text")
+    showHint(m.hint, "Matches title, episode and description      {left}  Results      {back}  Cancel search      {replay}  Delete      {play}  Space      *  Clear text")
 end sub
 
 sub showDetailsPanel()

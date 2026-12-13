@@ -631,7 +631,7 @@ sub gridStartSearch()
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
     m.focusTarget = m.searchKb
-    showHint(m.hint, "Finds programmes by title or description (2+ letters)      {right}/{back}  Results      {rew}  Delete      {fwd}  Space      *  Clear text")
+    showHint(m.hint, "Finds programmes by title or description (2+ letters)      {right}/{back}  Results      {replay}  Delete      {play}  Space      *  Clear text")
 end sub
 
 ' The search text changed (after the pause in typing).

@@ -473,7 +473,7 @@ sub startSearch()
     m.searchKb.text = m.searchText
     m.searchKb.setFocus(true)
     m.focusTarget = m.searchKb
-    showHint(m.hint, "Finds programmes on all channels by title or description      {rew}  Delete      {fwd}  Space      {back}  Done      *  Clear text")
+    showHint(m.hint, "Finds programmes on all channels by title or description      {replay}  Delete      {play}  Space      {back}  Done      *  Clear text")
     if m.searchText = "" then
         ' keep showing the channel's programmes (rebuilt for the narrower list)
         m.shownChannel = ""
