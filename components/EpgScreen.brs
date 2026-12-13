@@ -269,7 +269,7 @@ sub focusPrograms()
     if m.programs.content = invalid or m.programs.content.getChildCount() = 0 then return
     m.focusTarget = m.programs
     m.programs.setFocus(true)
-    showHint(m.hint, "OK  Menu      {play}  Watch live      {left}/{back}  Channels      {rew}{fwd}  Page")
+    showHint(m.hint, "OK  Menu      {play}  Watch live      {left}  Channels      {rew}{fwd}  Page      " + backHint())
     if m.searchText <> "" then showHint(m.hint, "OK  Menu      {play}  Watch live      {left}  Edit search      {back}  End search")
     updateHeader()
 end sub
@@ -983,8 +983,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
         ' the lists page themselves; this only runs at their ends
         return true
     else if key = "back" then
-        if onPrograms or m.searchText <> "" then
-            focusChannels()   ' also ends a search
+        if m.searchText <> "" then
+            focusChannels()   ' ends the search
         else
             leaveScreen()
         end if
