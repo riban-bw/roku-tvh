@@ -23,6 +23,9 @@ sub init()
     m.detThumb = m.top.findNode("detThumb")
     m.detScroll = 0
     m.recUuids = {}
+    ' recently deleted: uuid -> when (nowSeconds). The server can list a
+    ' recording for a few seconds after it has been deleted.
+    m.deleted = {}
     watchInit("disp_title,filesize,playposition")
     m.lenTask = invalid
     m.lengths = invalid
@@ -236,7 +239,7 @@ sub onListResponse()
         showDialog("Connection problem", [res.error, "", "Server: " + tvhBaseUrl(getConfig())], ["Retry", "Settings", "Cancel"], onLoadErrorChoice)
         return
     end if
-    m.allRecs = res.recordings
+    m.allRecs = withoutDeleted(res.recordings)
     m.recUuids = {}
     for each r in m.allRecs
         m.recUuids[r.uuid] = true
@@ -246,6 +249,26 @@ sub onListResponse()
     forgetSharedPositionCache(m.allRecs)   ' the server has caught up with these
     applyView()
 end sub
+
+' Drops recordings deleted here that the server still lists. One is
+' forgotten once the server no longer lists it (or after a minute).
+function withoutDeleted(recs as object) as object
+    if m.deleted.Count() = 0 then return recs
+    now = nowSeconds()
+    seen = {}
+    kept = []
+    for each r in recs
+        if m.deleted.DoesExist(r.uuid) and now - m.deleted[r.uuid] < 60 then
+            seen[r.uuid] = true
+        else
+            kept.Push(r)
+        end if
+    end for
+    for each u in m.deleted.Keys()
+        if not seen.DoesExist(u) then m.deleted.Delete(u)
+    end for
+    return kept
+end function
 
 ' ---------- Sort / search view ----------
 
@@ -873,6 +896,7 @@ sub onDeleteResponse()
         showDialog("Delete failed", [res.error], ["OK"], invalid)
         return
     end if
+    m.deleted[res.uuid] = nowSeconds()
     loadDiskSpace()   ' space was freed
     clearPosition(res.uuid)
     for i = 0 to m.allRecs.Count() - 1
