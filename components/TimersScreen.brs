@@ -12,6 +12,10 @@ sub init()
     m.detSub = m.top.findNode("detSub")
     m.detMeta = m.top.findNode("detMeta")
     m.detDesc = m.top.findNode("detDesc")
+    m.detText = m.top.findNode("detText")
+    m.detTrack = m.top.findNode("detTrack")
+    m.detThumb = m.top.findNode("detThumb")
+    m.detScroll = 0
     m.totals = m.top.findNode("totals")
     m.scrollBar = m.top.findNode("scrollBar")
     m.scrollThumb = m.top.findNode("scrollThumb")
@@ -23,7 +27,7 @@ sub init()
     m.busy.poster.width = 48
     m.busy.poster.height = 48
     m.hint = m.top.findNode("hint")
-    m.normalHint = "OK  Edit / cancel timer      {rew}{fwd}  Page      *  Menu, search      {back}  Home"
+    m.normalHint = "OK  Edit / cancel timer      {rew}{fwd}  Page      {left}{right}  Scroll info      *  Menu, search      {back}  Home"
     showHint(m.hint, m.normalHint)
     m.searchPanel = m.top.findNode("searchPanel")
     m.searchKb = m.top.findNode("searchKb")
@@ -179,6 +183,7 @@ sub onItemFocused()
         m.detSub.text = ""
         m.detMeta.text = ""
         m.detDesc.text = ""
+        scrollDetails(0)
         return
     end if
     t = node.timer
@@ -204,6 +209,38 @@ sub onItemFocused()
     if t.comment <> "" then meta.Push(t.comment)
     m.detMeta.text = meta.Join(Chr(10))
     m.detDesc.text = descLines(t.title, t.description).Join(Chr(10))
+    scrollDetails(0)
+end sub
+
+' ---------- Scrolling the details ----------
+
+' The height of detClip's clippingRect.
+function detailsView() as integer
+    return 630
+end function
+
+function detailsOverflow() as integer
+    h = m.detText.boundingRect().height
+    if h <= detailsView() then return 0
+    return Int(h - detailsView())
+end function
+
+' delta: pixels (+ down), or 0 to go back to the top.
+sub scrollDetails(delta as integer)
+    over = detailsOverflow()
+    if delta = 0 then m.detScroll = 0 else m.detScroll = m.detScroll + delta
+    if m.detScroll > over then m.detScroll = over
+    if m.detScroll < 0 then m.detScroll = 0
+    m.detText.translation = [0, -m.detScroll]
+    view = detailsView()
+    m.detTrack.visible = over > 0
+    m.detThumb.visible = over > 0
+    if over > 0 then
+        th = Int(view * view / (view + over))
+        if th < 30 then th = 30
+        m.detThumb.height = th
+        m.detThumb.translation = [642, 30 + Int((view - th) * m.detScroll / over)]
+    end if
 end sub
 
 function timerMatches(t as object, q as string) as boolean
@@ -430,7 +467,14 @@ function onKeyEvent(key as string, press as boolean) as boolean
         showScreenMenu()
         return true
     else if key = "right" then
-        if m.searchText <> "" then startSearch()   ' back to the keyboard
+        if m.searchPanel.visible then
+            startSearch()   ' back to the keyboard
+        else
+            scrollDetails(300)
+        end if
+        return true
+    else if key = "left" then
+        if not m.searchPanel.visible then scrollDetails(-300)
         return true
     else if key = "rewind" then
         listPage(m.list, -1, 7)

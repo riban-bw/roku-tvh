@@ -35,12 +35,17 @@
 
         <Group id="details" translation="[1170,140]">
             <Rectangle width="660" height="830" color="0x18242FFF" />
-            <LayoutGroup translation="[30,30]" layoutDirection="vert" itemSpacings="[18]">
-                <Label id="detTitle" width="600" wrap="true" maxLines="3" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
-                <Label id="detSub" width="600" wrap="true" maxLines="2" font="font:SmallBoldSystemFont" color="0xD8DEE4FF" />
-                <Label id="detMeta" width="600" wrap="true" maxLines="6" lineSpacing="6" font="font:SmallSystemFont" color="0xA8B3BFFF" />
-                <Label id="detDesc" width="600" wrap="true" maxLines="7" font="font:SmallSystemFont" color="0xD8DEE4FF" />
-            </LayoutGroup>
+            <!-- the text, scrolled with Left/Right when it doesn't fit -->
+            <Group id="detClip" translation="[30,30]" clippingRect="[0,0,600,630]">
+                <LayoutGroup id="detText" layoutDirection="vert" itemSpacings="[18]">
+                    <Label id="detTitle" width="600" wrap="true" maxLines="3" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+                    <Label id="detSub" width="600" wrap="true" maxLines="2" font="font:SmallBoldSystemFont" color="0xD8DEE4FF" />
+                    <Label id="detMeta" width="600" wrap="true" maxLines="8" lineSpacing="6" font="font:SmallSystemFont" color="0xA8B3BFFF" />
+                    <Label id="detDesc" width="600" wrap="true" font="font:SmallSystemFont" color="0xD8DEE4FF" />
+                </LayoutGroup>
+            </Group>
+            <Rectangle id="detTrack" translation="[642,30]" width="4" height="630" color="0x2A3642FF" visible="false" />
+            <Rectangle id="detThumb" translation="[642,30]" width="4" height="100" color="0x2E9BFFFF" visible="false" />
             <Rectangle translation="[30,680]" width="600" height="2" color="0x2A3642FF" />
             <Label id="totals" translation="[30,696]" width="600" font="font:SmallestSystemFont" color="0xA8B3BFFF" />
             <Label id="storage" translation="[30,736]" width="600" font="font:SmallestSystemFont" color="0xA8B3BFFF" />
