@@ -3,6 +3,7 @@ sub init()
     m.list.observeField("itemSelected", "onItemSelected")
     m.list.observeField("itemFocused", "showDescription")
     m.desc = m.top.findNode("desc")
+    m.top.findNode("header").text = "Settings      v" + CreateObject("roAppInfo").GetVersion()
     showHint(m.top.findNode("hint"), "OK  Change      Changes are saved immediately      {back}  Home")
     m.fields = [
         { id: "host", label: "Server address", hint: "The address of your tvheadend server: host name or IP, e.g. 192.168.1.10 - or a full URL such as https://tvh.example.com/tvheadend", secret: false }

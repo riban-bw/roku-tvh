@@ -1,5 +1,6 @@
 # build output (make)
 out/
+.build_number
 
 # Python
 __pycache__/

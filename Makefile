@@ -8,11 +8,25 @@ SOURCES := manifest $(shell find source components images -type f)
 ROKU_USER ?= rokudev
 ROKU_IP   ?= 192.168.1.151
 
+# Version: major.minor from the most recent git tag (e.g. v0.1), build
+# number counted up on every build (kept in .build_number, restarting at
+# 1 for a new tag). The packaged manifest carries it; the manifest in the
+# tree is left as it is.
 $(ZIP): $(SOURCES)
-	@mkdir -p out
+	@mkdir -p out/stage
 	@rm -f $@
 	zip -q -r $@ manifest source components images
-	@echo "Built $@"
+	@tag=$$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^[^0-9]*//'); \
+	major=$$(echo "$$tag" | cut -d. -f1); minor=$$(echo "$$tag" | cut -s -d. -f2); \
+	[ -n "$$major" ] || major=0; [ -n "$$minor" ] || minor=0; \
+	last=$$(cat .build_number 2>/dev/null); \
+	if [ "$${last% *}" = "$$major.$$minor" ]; then build=$$(( $${last#* } + 1 )); else build=1; fi; \
+	echo "$$major.$$minor $$build" > .build_number; \
+	sed -e "s/^major_version=.*/major_version=$$major/" \
+	    -e "s/^minor_version=.*/minor_version=$$minor/" \
+	    -e "s/^build_version=.*/build_version=$$build/" manifest > out/stage/manifest; \
+	(cd out/stage && zip -q ../$(APP).zip manifest); \
+	echo "Built $@ (version $$major.$$minor.$$build)"
 
 install: $(ZIP)
 	@test -n "$(ROKU_IP)" || (echo "Set ROKU_IP=<address of your Roku>"; exit 1)
