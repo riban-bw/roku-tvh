@@ -14,6 +14,8 @@ Recordings are read straight from disk; live channels come from tvheadend.
     GET /health
     GET /music?start=<seconds>&u=<url>&u=<url>...
                                       the tracks as one gapless FLAC stream
+    GET /thumb?u=<url>&t=<seconds>    a JPEG still from a video (e.g. on a DLNA
+                                      server) that far in; cached
     GET /dvd/status                   the DVD drive, menu or title (see dvd.py)
     GET /dvd/key?k=up|down|left|right|ok|menu|title|resume|restart|title:T[:C]
     GET /dvd/play?title=<n>&start=<seconds>[&track=<n>][&audio=stereo]
@@ -145,6 +147,9 @@ def probe(source, live=False):
 # DURATION_FILE keyed by path and size (no logins are stored).
 
 DURATION_FILE = os.path.expanduser("~/.cache/tvh-proxy/durations.json")
+THUMB_DIR = os.path.expanduser("~/.cache/tvh-proxy/thumbs")
+THUMB_KEEP = 1000                    # stills kept in THUMB_DIR (oldest go first)
+_thumb_slots = threading.Semaphore(2)   # ffmpeg runs at once: the Pi is busy enough
 _durations = None            # "path|size" -> seconds
 _dur_lock = threading.Lock()
 _dur_queue = []              # paths with sizes waiting to be measured
@@ -226,6 +231,47 @@ def recording_durations(opener):
             _dur_thread = threading.Thread(target=_dur_worker, daemon=True)
             _dur_thread.start()
     return out
+
+
+def thumbnail(url, at):
+    """JPEG bytes of a still from the video at url, about `at` seconds in
+    (or from the start if it is shorter), at most 640 wide; None if ffmpeg
+    cannot get one. Kept in THUMB_DIR, so each is made once."""
+    key = hashlib.sha256(("%s|%d" % (url, at)).encode()).hexdigest()
+    path = os.path.join(THUMB_DIR, key + ".jpg")
+    try:
+        with open(path, "rb") as f:
+            os.utime(path)   # recently used: kept longer
+            return f.read()
+    except OSError:
+        pass
+    data = None
+    with _thumb_slots:
+        for start in ([at, 0] if at > 0 else [0]):
+            cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
+                   "-protocol_whitelist", "http,https,tcp,tls",
+                   "-ss", str(start), "-i", url, "-frames:v", "1", "-an", "-sn",
+                   "-vf", "scale='min(640,iw)':-2", "-q:v", "4", "-f", "image2", "-c:v", "mjpeg", "pipe:1"]
+            try:
+                out = subprocess.run(cmd, capture_output=True, timeout=40)
+            except subprocess.TimeoutExpired:
+                log.info("thumb: timed out for %s", url)
+                return None
+            if out.returncode == 0 and out.stdout:
+                data = out.stdout
+                break
+    if not data:
+        return None
+    try:
+        os.makedirs(THUMB_DIR, exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        files = sorted((os.path.getmtime(os.path.join(THUMB_DIR, n)), n) for n in os.listdir(THUMB_DIR))
+        for _, n in files[:max(0, len(files) - THUMB_KEEP)]:
+            os.unlink(os.path.join(THUMB_DIR, n))
+    except OSError as ex:
+        log.warning("cannot keep thumbnail: %s", ex)
+    return data
 
 
 def file_info(path):
@@ -446,6 +492,11 @@ class Handler(BaseHTTPRequestHandler):
             if parts and parts[0] == "dvd":
                 self.dvd_request(parts[1:], query)
                 return
+            if parts == ["thumb"]:
+                if self.credentials() is None:
+                    return
+                self.thumb(query)
+                return
             if parts == ["durations"]:
                 creds = self.credentials()
                 if creds is None:
@@ -562,6 +613,27 @@ class Handler(BaseHTTPRequestHandler):
             if err and not gone.is_set():
                 log.info("music ffmpeg: %s", err[-300:])
             os.unlink(listfile)
+
+    def thumb(self, query):
+        url = query.get("u", [""])[0]
+        if not re.match(r"^https?://", url):
+            self.send_text(400, "no video")
+            return
+        try:
+            at = max(0, int(float(query.get("t", ["0"])[0])))
+        except ValueError:
+            at = 0
+        data = thumbnail(url, at)
+        if not data:
+            self.send_text(404, "no picture")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
 
     def dvd_request(self, parts, query):
         if len(parts) == 2 and parts[0] == "image" and parts[1].endswith(".jpg"):

@@ -17,6 +17,11 @@ sub init()
     m.message = m.top.findNode("message")
     m.hint = m.top.findNode("hint")
     m.art = m.top.findNode("art")
+    m.thumb = m.top.findNode("thumb")
+    m.thumb.observeField("loadStatus", "onThumbStatus")
+    m.thumbTimer = m.top.findNode("thumbTimer")
+    m.thumbTimer.observeField("fire", "onThumbTimer")
+    m.thumbWant = ""
     m.artPlace = m.top.findNode("artPlace")
     m.artIcon = m.top.findNode("artIcon")
     m.detTitle = m.top.findNode("detTitle")
@@ -508,6 +513,7 @@ end function
 
 sub clearDetails()
     m.art.uri = ""
+    hideThumb()
     m.detTitle.text = ""
     m.detMeta.text = ""
 end sub
@@ -575,6 +581,65 @@ sub showDetails()
     if m.nowPlaying.visible then m.detMeta.maxLines = 4 else m.detMeta.maxLines = 9
     m.detMeta.text = lines.Join(Chr(10))
     m.art.uri = it.art   ' the frame and icon show while it loads, or without one
+    if it.kind = "video" and it.art = "" and it.url <> "" then
+        wantThumb(it)
+    else
+        hideThumb()
+    end if
+end sub
+
+' ---------- Video stills (from the converter proxy) ----------
+' A video without a picture from the media server gets a still from about
+' a tenth of the way in (5 s to 5 min), made and kept by the proxy. It is
+' asked for once focus rests on the video, so scrolling does not set the
+' proxy to work on every row.
+
+sub wantThumb(it as object)
+    cfg = getConfig()
+    base = proxyBaseUrl(cfg)
+    if base = "" then
+        hideThumb()
+        return
+    end if
+    t = 30
+    if it.duration > 0 then
+        t = Int(it.duration / 10)
+        if t < 5 then t = 5
+        if t > 300 then t = 300
+    end if
+    url = base + "/thumb?t=" + t.ToStr() + "&u=" + urlEscape(it.url)
+    if url = m.thumbWant then return
+    hideThumb()
+    m.thumbWant = url
+    m.thumbTimer.control = "start"
+end sub
+
+sub onThumbTimer()
+    if m.thumbWant = "" then return
+    cfg = getConfig()
+    ' its own Poster, so the login goes only to the proxy (not to the media
+    ' server the other pictures come from)
+    agent = CreateObject("roHttpAgent")
+    if cfg.user <> "" then agent.AddHeader("Authorization", basicAuthHeader(cfg))
+    m.thumb.setHttpAgent(agent)
+    m.thumb.uri = m.thumbWant
+end sub
+
+sub onThumbStatus()
+    if m.thumb.loadStatus = "ready" and m.thumb.uri = m.thumbWant and m.thumbWant <> "" then
+        m.thumb.visible = true
+        m.artPlace.visible = false
+        m.artIcon.visible = false
+    end if
+end sub
+
+sub hideThumb()
+    m.thumbTimer.control = "stop"
+    m.thumbWant = ""
+    m.thumb.visible = false
+    m.thumb.uri = ""
+    m.artPlace.visible = true
+    m.artIcon.visible = true
 end sub
 
 ' ---------- Opening and playing ----------

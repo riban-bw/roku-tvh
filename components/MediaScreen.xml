@@ -41,6 +41,8 @@
             <Rectangle id="artPlace" translation="[180,30]" width="300" height="300" color="0x1F2C38FF" />
             <Poster id="artIcon" translation="[270,120]" width="120" height="120" opacity="0.15" />
             <Poster id="art" translation="[180,30]" width="300" height="300" loadDisplayMode="scaleToFit" />
+            <!-- a still from a video with no picture of its own, made by the proxy -->
+            <Poster id="thumb" translation="[30,30]" width="600" height="300" loadDisplayMode="scaleToFit" visible="false" />
             <LayoutGroup translation="[30,350]" itemSpacings="[14]">
                 <Label id="detTitle" width="600" wrap="true" maxLines="2" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
                 <Label id="detMeta" width="600" wrap="true" maxLines="9" lineSpacing="6" font="font:SmallSystemFont" color="0xA8B3BFFF" />
@@ -65,6 +67,7 @@
             <SearchKeyboard id="searchKb" translation="[63,120]" />
         </Group>
         <Timer id="searchTimer" duration="0.4" repeat="false" />
+        <Timer id="thumbTimer" duration="0.6" repeat="false" />
 
         <!-- now playing, full screen (OK on the playing track) -->
         <Group id="overlay" visible="false">
