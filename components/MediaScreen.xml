@@ -91,6 +91,22 @@
             <Label id="ovLabel" translation="[0,868]" width="1920" horizAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
         </Group>
 
+        <!-- the play queue, full screen -->
+        <Group id="plView" visible="false">
+            <Rectangle width="1920" height="1080" color="0x0B1118FF" />
+            <Label translation="[90,40]" width="1100" height="60" text="Playlist" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+            <Label id="plCount" translation="[90,100]" width="1700" font="font:SmallSystemFont" color="0xA8B3BFFF" />
+            <MarkupList id="plList"
+                translation="[90,140]"
+                itemComponentName="ListItem"
+                itemSize="[1740,110]"
+                itemSpacing="[0,10]"
+                numRows="7"
+                drawFocusFeedback="false"
+                vertFocusAnimationStyle="floatingFocus" />
+        </Group>
+        <Timer id="plRowTimer" duration="0.05" repeat="false" />
+
         <Label id="hint" translation="[90,1005]" width="1740" font="font:SmallestSystemFont" color="0x7F8C99FF" />
         <Audio id="audio" />
     </children>

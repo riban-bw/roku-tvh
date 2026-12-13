@@ -14,6 +14,9 @@ Recordings are read straight from disk; live channels come from tvheadend.
     GET /health
     GET /music?start=<seconds>&u=<url>&u=<url>...
                                       the tracks as one gapless FLAC stream
+    GET /music?start=<seconds>&speed=<n>[&len=<seconds>]&u=<url>
+                                      one track n times as fast (negative:
+                                      backwards over the len seconds before start)
     GET /thumb?u=<url>&t=<seconds>    a JPEG still from a video (e.g. on a DLNA
                                       server) that far in; cached
     GET /dvd/status                   the DVD drive, menu or title (see dvd.py)
@@ -559,6 +562,14 @@ class Handler(BaseHTTPRequestHandler):
             start = max(0.0, float(query.get("start", ["0"])[0]))
         except ValueError:
             start = 0.0
+        try:
+            speed = float(query.get("speed", ["1"])[0])
+            span = float(query.get("len", ["0"])[0])
+        except ValueError:
+            speed, span = 1.0, 0.0
+        if abs(speed) > 1.01:
+            self.music_scan(urls[0], start, speed, span)
+            return
         # the whole stream takes the first track's sample rate and channels
         rate, channels = 44100, 2
         try:
@@ -613,6 +624,57 @@ class Handler(BaseHTTPRequestHandler):
             if err and not gone.is_set():
                 log.info("music ffmpeg: %s", err[-300:])
             os.unlink(listfile)
+
+    def music_scan(self, url, start, speed, span):
+        """Fast forward / rewind with sound: one track from start at speed
+        times (atempo, so the pitch stays), or for a negative speed the span
+        seconds before start, backwards (areverse buffers it: at most 5 min)."""
+        speed = max(-128.0, min(128.0, speed))
+        tempo = []
+        left = abs(speed)
+        while left > 2.0001:
+            tempo.append("atempo=2.0")
+            left /= 2.0
+        tempo.append("atempo=%.4f" % left)
+        if speed > 0:
+            seek, filters = ["-ss", "%.3f" % start], tempo
+        else:
+            span = max(0.5, min(span or 60.0, 300.0, start))
+            seek = ["-ss", "%.3f" % max(0.0, start - span), "-t", "%.3f" % span]
+            filters = ["areverse"] + tempo
+        cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
+               "-protocol_whitelist", "file,http,https,tcp,tls"] + seek + ["-i", url,
+               "-map", "0:a:0", "-af", ",".join(filters),
+               "-c:a", "flac", "-compression_level", "0", "-f", "flac", "pipe:1"]
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/flac")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        if self.command == "HEAD":
+            return
+        log.info("music scan: %gx from %.0fs", speed, start)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        gone = threading.Event()
+        threading.Thread(target=watch_client, args=(self.connection, proc, gone), daemon=True).start()
+        try:
+            while True:
+                chunk = proc.stdout.read(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            proc.kill()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                reap(proc)
+            err = proc.stderr.read().decode("utf-8", "replace").strip()
+            if err and not gone.is_set():
+                log.info("music scan ffmpeg: %s", err[-300:])
 
     def thumb(self, query):
         url = query.get("u", [""])[0]

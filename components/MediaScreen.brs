@@ -1,11 +1,11 @@
 ' Video and Music from a DLNA media server (see DlnaTask). Folders are shown
 ' as the server serves them; OK opens a folder, plays a video (in the
-' player) or plays a track here, followed by the rest of the folder. Music
-' keeps playing after leaving (until other playback starts or it is stopped
-' from the * menu, which also searches the folder's titles).
-' While music plays, Rewind/Fast Fwd step back/forward within the track
-' (otherwise they page the list). On the playing track, OK opens the
-' full-screen controls and Left/Right go to the previous/next track.
+' player) or opens a track's menu (Play plays it, followed by the rest of
+' the folder). Music keeps playing after leaving (until other playback
+' starts or it is stopped from the * menu, which also searches the folder's
+' titles). Rewind/Fast Fwd page the list; in the full-screen controls they
+' scan. On the playing track, OK opens the full-screen controls and
+' Left/Right go to the previous/next track. The playlist view edits the queue.
 ' Instant Replay goes to the playing track from anywhere in Music.
 
 sub init()
@@ -100,6 +100,26 @@ sub init()
     m.ovLabel = m.top.findNode("ovLabel")
     m.ovOpen = false
     m.ovPending = false   ' open the full-screen player once a track is playing
+    m.nextQid = 1         ' queue entries' ids (see queueEntry)
+    m.qidCache = -1
+    m.srcQ = []
+    m.srcJ = -1
+    m.srcStarting = false
+    m.srcStale = false
+    m.lastPlIdx = 0
+    m.scanQ = invalid     ' while rewind / fast forward plays through the proxy: the entry's qid
+    m.pauseOnPlay = false
+    m.plView = m.top.findNode("plView")
+    m.plList = m.top.findNode("plList")
+    m.plList.observeField("itemSelected", "onPlaylistSelected")
+    m.plCount = m.top.findNode("plCount")
+    m.plRowTimer = m.top.findNode("plRowTimer")
+    m.plRowTimer.observeField("fire", "onPlRowTimer")
+    m.plOpen = false
+    m.plMoving = -1
+    m.plRows = 0
+    m.plBadged = []
+    m.liteTasks = []
     m.focusTarget = m.list
     m.az = m.top.findNode("az")
     m.inAz = false
@@ -168,6 +188,7 @@ sub openFolder()
     m.rowTimer.control = "stop"
     m.loadClock = CreateObject("roTimespan")
     cancelDetail()
+    cancelLitePages()
     m.prevFocus = -1
     m.followSkip = false
     if m.inAz then leaveAz()
@@ -222,6 +243,21 @@ sub onPage(evt as object)
     end if
     m.total = res.total
     if res.start = 0 and m.total > 600 then m.liteFolder = true
+    addItems(res)
+    got = res.start + res.items.Count()
+    first = res.start = 0
+    if first and m.liteFolder and got < m.total then
+        ' a large folder: the rest of the titles at once, in parallel, with
+        ' "Loading" meanwhile (the list would be sorted again at the end)
+        startLitePages(got)
+        return
+    end if
+    m.complete = res.items.Count() = 0 or got >= m.total
+    pageDone(first)
+    if not m.complete then loadPage(got)
+end sub
+
+sub addItems(res as object)
     for k = 0 to res.items.Count() - 1
         it = res.items[k]
         if it.kind <> "image" and it.kind <> "other" then
@@ -232,9 +268,84 @@ sub onPage(evt as object)
             m.bySi[it.si.ToStr()] = it
         end if
     end for
-    got = res.start + res.items.Count()
-    m.complete = res.items.Count() = 0 or got >= m.total
-    first = res.start = 0
+end sub
+
+' ---------- A large folder's titles: four requests at once ----------
+
+sub startLitePages(from as integer)
+    cancelLitePages()
+    m.litePages = {}
+    m.liteGot = from
+    n = m.total - from
+    size = Int((n + 3) / 4)
+    if size < 500 then size = 500
+    st = from
+    while st < m.total
+        cnt = size
+        if st + cnt > m.total then cnt = m.total - st
+        t = CreateObject("roSGNode", "DlnaTask")
+        t.observeField("response", "onLitePage")
+        t.request = { action: "browse", control: m.server.control, id: m.stack.Peek().id, start: st, count: cnt, lite: true }
+        t.control = "RUN"
+        m.liteTasks.Push(t)
+        st = st + cnt
+    end while
+    m.liteLeft = m.liteTasks.Count()
+    showLiteProgress()
+end sub
+
+sub cancelLitePages()
+    for each t in m.liteTasks
+        t.unobserveField("response")
+    end for
+    m.liteTasks = []
+end sub
+
+sub showLiteProgress()
+    m.message.text = "Loading " + m.stack.Peek().title + "...   " + m.liteGot.ToStr() + " of " + m.total.ToStr()
+    m.message.visible = true
+end sub
+
+sub onLitePage(evt as object)
+    t = evt.getRoSGNode()
+    k = -1
+    for i = 0 to m.liteTasks.Count() - 1
+        if m.liteTasks[i].isSameNode(t) then k = i
+    end for
+    if k < 0 then return
+    t.unobserveField("response")
+    res = t.response
+    if res = invalid or res.id <> m.stack.Peek().id then return
+    if not res.ok then
+        cancelLitePages()
+        m.message.text = "Could not open this folder." + Chr(10) + res.error
+        m.message.visible = true
+        return
+    end if
+    m.litePages[res.start.ToStr()] = res
+    m.liteGot = m.liteGot + res.items.Count()
+    m.liteLeft = m.liteLeft - 1
+    if m.liteLeft > 0 then
+        showLiteProgress()
+        return
+    end if
+    ' all here: in the server's order
+    starts = []
+    for each key in m.litePages
+        starts.Push(key.ToInt())
+    end for
+    starts.Sort()
+    for each st in starts
+        addItems(m.litePages[st.ToStr()])
+    end for
+    m.litePages = {}
+    cancelLitePages()
+    m.complete = true
+    pageDone(true)
+end sub
+
+' After a page (first: the first) has been added to m.items.
+sub pageDone(first as boolean)
     if m.complete and inTitleOrder() then
         ' sorted here: the rows already shown are made again in the new order,
         ' on the same item
@@ -280,7 +391,6 @@ sub onPage(evt as object)
     end if
     applyPendingFocus()
     showHeading()
-    if not m.complete then loadPage(got)
 end sub
 
 ' Once the folder has loaded: move to the row it is to open on (the one
@@ -696,6 +806,8 @@ sub selectIndex(idx as integer)
         if m.selectPlay then
             m.selectPlay = false
             playTracks(idx)
+        else if isPlaying(it) then
+            openOverlay()   ' the playing track: now playing
         else
             showTrackMenu(idx)
         end if
@@ -738,6 +850,10 @@ sub showTrackMenu(idx as integer)
         labels.Push("Add to playlist")
         m.trackActions.Push("add")
     end if
+    if m.playlist.Count() > 0 then
+        labels.Push("Show playlist")
+        m.trackActions.Push("playlist")
+    end if
     labels.Push("Info")
     m.trackActions.Push("info")
     showDialog(it.title, lines, labels, onTrackMenu, 0)
@@ -764,6 +880,8 @@ sub onTrackMenu(idx as integer)
         addToPlaylist(it)
     else if a = "info" then
         showTrackInfo(it)
+    else if a = "playlist" then
+        openPlaylistView(false)
     end if
 end sub
 
@@ -777,15 +895,9 @@ end sub
 ' After the tracks playing (in shuffle too: the order is kept as it is).
 sub addToPlaylist(it as object)
     if m.playlist.Count() = 0 or it.url = "" then return
-    m.playlist.Push(it)
-    if shuffleOn() then m.playOrder.Push(it)   ' (with shuffle off they are the same list)
-    if not m.gapless and m.playRoot <> invalid then
-        c = m.playRoot.createChild("ContentNode")
-        c.url = it.url
-        c.title = it.title
-        c.streamFormat = mediaFormat(it.mime, it.url)
-        if it.art <> "" then c.HDPosterUrl = it.art
-    end if
+    e = queueEntry(it)
+    m.playlist.Push(e)
+    m.playOrder.Push(e)
     m.count.text = "Added to the playlist: " + it.title + "   (" + m.playlist.Count().ToStr() + " tracks)"
     showNowPlaying()
 end sub
@@ -860,6 +972,14 @@ function mediaFormat(mime as string, url as string) as string
 end function
 
 ' ---------- Music ----------
+' The play queue (m.playlist) holds copies of the tracks, each with its own
+' qid, so the same track can be queued twice and edits can tell entries
+' apart. What the Audio node has loaded (m.srcQ: the qids of a gapless
+' stream's tracks, or of the Roku's own playlist; m.srcJ: the one playing)
+' is made from the queue when playing starts. Editing the queue (or turning
+' shuffle on or off) does not restart it: when the loaded source moves on
+' to its next track, that is checked against the queue, and if the queue
+' now says another comes next, playing restarts there.
 
 ' Play the folder's tracks from the one at list index idx. (In a large
 ' folder: that one and the 199 after it.)
@@ -912,42 +1032,71 @@ sub onGathered(evt as object)
     startTracks(res.items, 0, folder, true)
 end sub
 
+function queueEntry(it as object) as object
+    e = {}
+    e.Append(it)
+    e.qid = m.nextQid
+    m.nextQid = m.nextQid + 1
+    return e
+end function
+
+function copyArray(a as object) as object
+    out = []
+    out.Append(a)
+    return out
+end function
+
+' Index in the queue of the entry with this qid, or -1.
+function indexOfQid(q as integer) as integer
+    c = m.qidCache
+    if c >= 0 and c < m.playlist.Count() then
+        if m.playlist[c].qid = q then return c
+    end if
+    for i = 0 to m.playlist.Count() - 1
+        if m.playlist[i].qid = q then
+            m.qidCache = i
+            return i
+        end if
+    end for
+    return -1
+end function
+
 ' Start a list of tracks at items[startAt] (in shuffle: that track first and
 ' the rest in random order; anyStart: a random track first).
 sub startTracks(items as object, startAt as integer, folder as object, anyStart as boolean, offset = 0 as integer)
     if items.Count() = 0 then return
-    m.playOrder = items
+    endScan()
+    order = []
+    for each it in items
+        order.Push(queueEntry(it))
+    end for
+    m.playOrder = order   ' the order without shuffle
     m.playFolder = folder
     first = startAt
     if shuffleOn() then
-        if anyStart then first = Rnd(items.Count()) - 1
-        m.playlist = shuffledFrom(items, first)
+        if anyStart then first = Rnd(order.Count()) - 1
+        m.playlist = shuffledFrom(order, first)
         first = 0
     else
-        m.playlist = items
+        m.playlist = copyArray(order)
     end if
+    m.qidCache = -1
+    refreshPlaylistView(true)   ' (a new queue)
     m.playingUrl = m.playlist[first].url
     restartAt(first, offset)
     m.nowPlaying.visible = true
     showNowPlaying()
     refreshRows()
     showHints()
+    refreshPlaylistView()
     openOverlay()   ' the now playing screen (once the track has started)
 end sub
 
-' Play m.playlist from track idx, offset seconds in.
+' Play the queue from entry idx, offset seconds in.
 sub restartAt(idx as integer, offset as float)
-    root = CreateObject("roSGNode", "ContentNode")
-    for each it in m.playlist
-        c = root.createChild("ContentNode")
-        c.url = it.url
-        c.title = it.title
-        c.streamFormat = mediaFormat(it.mime, it.url)
-        if it.art <> "" then c.HDPosterUrl = it.art
-    end for
-    m.playRoot = root
-    m.plIdx = invalid
+    if idx < 0 or idx >= m.playlist.Count() then return
     m.seekOnPlay = 0
+    m.lastPlIdx = idx
     if gaplessPossible() then
         startStream(idx, offset)
     else
@@ -979,32 +1128,26 @@ function shuffledFrom(items as object, first as integer) as object
     return out
 end function
 
-' Shuffle on or off while playing: the track playing carries on from where
-' it is, followed by the rest in the new order.
+' Shuffle on or off while playing: the track playing carries on, and the
+' queue after it is in the new order (playing follows it from the next
+' track, see followSource).
 sub toggleShuffle()
     on = not shuffleOn()
     if on then regWrite("tvh_config", "shuffle", "on") else regWrite("tvh_config", "shuffle", "off")
     cur = currentTrack()
     if cur = invalid or m.playOrder.Count() < 2 then return
-    here = trackPos()
-    paused = m.audio.state = "paused"
     if on then
         first = 0
         for i = 0 to m.playOrder.Count() - 1
-            if m.playOrder[i].url = cur.url then first = i
+            if m.playOrder[i].qid = cur.qid then first = i
         end for
         m.playlist = shuffledFrom(m.playOrder, first)
-        idx = 0
     else
-        m.playlist = m.playOrder
-        idx = 0
-        for i = 0 to m.playlist.Count() - 1
-            if m.playlist[i].url = cur.url then idx = i
-        end for
+        m.playlist = copyArray(m.playOrder)
     end if
-    'restartAt(idx, here)
-    if paused then m.audio.control = "pause"
+    m.qidCache = -1
     showNowPlaying()
+    refreshPlaylistView(true)
 end sub
 
 ' Index in the list shown of the track with this url, or -1.
@@ -1015,14 +1158,31 @@ function listIndexOfUrl(url as string) as integer
     return -1
 end function
 
-' The Roku's own playlist: a short gap between tracks.
+' The Roku's own playlist (a short gap between tracks): up to 300 entries
+' of the queue from idx (the rest follow when it ends).
 sub startPlaylist(startAt as integer)
     m.gapless = false
+    root = CreateObject("roSGNode", "ContentNode")
+    m.srcQ = []
+    last = startAt + 299
+    if last > m.playlist.Count() - 1 then last = m.playlist.Count() - 1
+    for i = startAt to last
+        it = m.playlist[i]
+        c = root.createChild("ContentNode")
+        c.url = it.url
+        c.title = it.title
+        c.streamFormat = mediaFormat(it.mime, it.url)
+        if it.art <> "" then c.HDPosterUrl = it.art
+        m.srcQ.Push(it.qid)
+    end for
+    m.srcJ = 0
+    m.srcStarting = true   ' (until it plays, index and position may still be the last source's)
+    m.srcStale = true      ' (and until it buffers, its end or error)
     m.audio.control = "stop"
     m.audio.setHttpAgent(CreateObject("roHttpAgent"))   ' no login from the proxy stream goes to the media server
-    m.audio.content = m.playRoot
     m.audio.contentIsPlaylist = true
-    m.audio.nextContentIndex = startAt
+    m.audio.content = root
+    m.audio.nextContentIndex = 0
     m.audio.control = "play"
 end sub
 
@@ -1043,27 +1203,27 @@ function gaplessPossible() as boolean
     return true
 end function
 
-' Play from track idx, offset seconds in, to as many following tracks as
+' Play from entry idx, offset seconds in, to as many following entries as
 ' fit in the address (the next stream carries on from there).
 sub startStream(idx as integer, offset as float)
     cfg = getConfig()
     m.gapless = true
-    m.segStart = idx
     m.segOffset = offset
     m.cum = [0.0]
+    m.srcQ = []
     url = proxyBaseUrl(cfg) + "/music?start=" + Str(offset).Trim()
-    n = 0
     total = 0.0
     for i = idx to m.playlist.Count() - 1
         part = "&u=" + urlEscape(m.playlist[i].url)
-        if n > 0 and Len(url) + Len(part) > 7000 then exit for
+        if m.srcQ.Count() > 0 and Len(url) + Len(part) > 7000 then exit for
         url = url + part
         total = total + m.playlist[i].secs
         m.cum.Push(total)
-        n = n + 1
+        m.srcQ.Push(m.playlist[i].qid)
     end for
-    m.segEnd = idx + n
-    m.lastIdx = idx
+    m.srcJ = 0
+    m.srcStarting = true
+    m.srcStale = true
     c = CreateObject("roSGNode", "ContentNode")
     c.url = url
     c.title = m.playlist[idx].title
@@ -1094,15 +1254,23 @@ function urlEscape(s as string) as string
     return out
 end function
 
-' Index (in m.playlist) of the track playing.
-function playIndex() as integer
+' Which of the loaded source's tracks the Audio node is on (-1: none).
+function srcIndex() as integer
+    if m.srcQ = invalid or m.srcQ.Count() = 0 then return -1
     if not m.gapless then return m.audio.contentIndex
     p = streamPos()
-    i = m.segStart
-    while i + 1 < m.segEnd and p >= m.cum[i - m.segStart + 1]
-        i = i + 1
+    j = 0
+    while j + 1 < m.srcQ.Count() and p >= m.cum[j + 1]
+        j = j + 1
     end while
-    return i
+    return j
+end function
+
+' Index (in the queue) of the entry playing, or -1.
+function playIndex() as integer
+    if m.scanQ <> invalid then return indexOfQid(m.scanQ)
+    if m.srcQ = invalid or m.srcJ < 0 or m.srcJ >= m.srcQ.Count() then return -1
+    return indexOfQid(m.srcQ[m.srcJ])
 end function
 
 ' Seconds since the start of the stream's first track.
@@ -1114,12 +1282,39 @@ end function
 
 ' Seconds into the track playing.
 function trackPos() as float
+    if m.scanQ <> invalid then return m.scanPos
     if not m.gapless then
         p = m.audio.position
         if p = invalid then return 0
         return p
     end if
-    return streamPos() - m.cum[playIndex() - m.segStart]
+    if m.srcJ < 0 or m.srcJ >= m.cum.Count() then return 0
+    return streamPos() - m.cum[m.srcJ]
+end function
+
+' The loaded source has gone on to its next track: follow it, unless the
+' queue was changed meanwhile and says another comes next. True when it
+' did something.
+function followSource() as boolean
+    if m.scanQ <> invalid or m.srcStarting or m.playlist.Count() = 0 then return false
+    j = srcIndex()
+    if j < 0 or j <= m.srcJ then return false
+    prevQ = m.srcQ[m.srcJ]
+    m.srcJ = j
+    pi = indexOfQid(prevQ)
+    want = m.lastPlIdx   ' (the one before was removed: whatever took its place)
+    if pi >= 0 then want = pi + 1
+    if want >= m.playlist.Count() then
+        stopMusic()   ' the queue ends here
+        return true
+    end if
+    if want >= 0 and m.playlist[want].qid <> m.srcQ[j] then
+        restartAt(want, 0)
+        trackChanged()
+        return true
+    end if
+    trackChanged()
+    return true
 end function
 
 function copyStack(st as object) as object
@@ -1133,7 +1328,7 @@ end function
 function currentTrack() as dynamic
     if m.playlist.Count() = 0 then return invalid
     st = m.audio.state
-    if st = "stopped" or st = "none" or st = "finished" then return invalid
+    if m.scanQ = invalid and (st = "stopped" or st = "none" or st = "finished") then return invalid
     i = playIndex()
     if i < 0 or i >= m.playlist.Count() then return invalid
     return m.playlist[i]
@@ -1154,7 +1349,7 @@ end function
 ' the list, and the full-screen player over it.
 function showPlaying(params as dynamic) as dynamic
     if m.playlist.Count() = 0 then return false
-    if m.ovOpen then return true
+    if m.ovOpen or m.plOpen then return true
     goToPlaying()
     openOverlay()
     return true
@@ -1166,13 +1361,17 @@ function stopAudio(params as dynamic) as dynamic
 end function
 
 sub stopMusic()
+    endScan()
     closeOverlay()
+    closePlaylistView()
     if m.playlist.Count() = 0 then return
     noteMusicPos()
     saveMusicPos()
     m.posUrl = ""
     m.audio.control = "stop"
     m.playlist = []
+    m.playOrder = []
+    m.srcQ = []
     shareMusicState()
     m.playingUrl = ""
     m.nowPlaying.visible = false
@@ -1206,25 +1405,23 @@ end sub
 sub skipTrack(dir as integer)
     follow = m.followSkip or focusOnPlaying()   ' the list goes with the music
     m.followSkip = false
-    i = playIndex() + dir
-    if dir < 0 and trackPos() > 5 then i = playIndex()   ' restart this one first
+    cur = playIndex()
+    if cur < 0 then return
+    i = cur + dir
+    if dir < 0 and trackPos() > 5 then i = cur   ' restart this one first
     if i < 0 then i = 0
     if i >= m.playlist.Count() then return
-    if m.gapless then
-        startStream(i, 0)
-        li = listIndexOfUrl(m.playlist[i].url)
-        if follow and li >= 0 then
-            m.ownJump = true
-            m.list.jumpToItem = li
-        end if
-        m.playingUrl = m.playlist[i].url
-        showNowPlaying()
-        refreshRows()
-        return
+    endScan()
+    restartAt(i, 0)
+    li = listIndexOfUrl(m.playlist[i].url)
+    if follow and li >= 0 then
+        m.ownJump = true
+        m.list.jumpToItem = li
     end if
-    m.audio.nextContentIndex = i
-    m.audio.control = "skipcontent"
-    if m.audio.state = "paused" then m.audio.control = "resume"
+    m.playingUrl = m.playlist[i].url
+    showNowPlaying()
+    refreshRows()
+    refreshPlaylistView()
 end sub
 
 ' Step back (dir -1) or forward (dir 1) within the playing track.
@@ -1244,7 +1441,7 @@ sub seekTrack(target as integer)
         return
     end if
     if m.gapless then
-        startStream(playIndex(), target)
+        restartAt(playIndex(), target)
         return
     end if
     m.audio.seek = target
@@ -1258,32 +1455,122 @@ function trackLength(cur as object) as integer
 end function
 
 ' ---------- Rewind / fast forward (in the music controls) ----------
-' The music pauses and the position runs back or forward on screen (4x,
-' then 8x ... 128x with each press); OK or Play plays from there, Back
-' goes back to where it was. Only one jump is made at the end: the
-' gapless stream restarts for each.
+' Through the converter proxy the track plays faster, 2x then 4x ... 64x
+' with each press (backwards for rewind; the other key slows down, then
+' turns round). Without it, the music pauses and the position runs on
+' screen. OK or Play plays on from the place reached, Back goes back to
+' where it was.
+
+function scanAudible() as boolean
+    return proxyBaseUrl(getConfig()) <> ""
+end function
 
 sub scanMusic(dir as integer)
-    if currentTrack() = invalid then return
-    if m.scanSpeed = 0 then
+    cur = currentTrack()
+    if cur = invalid then return
+    first = m.scanSpeed = 0
+    if first then
         m.scanWasPlaying = m.audio.state = "playing" or m.audio.state = "buffering"
-        m.scanPos = trackPos()
-        m.scanSpeed = 4 * dir
-        if m.scanWasPlaying then m.audio.control = "pause"
-        m.scanTimer.control = "start"
+        m.scanFrom = trackPos()
+        m.scanPos = m.scanFrom
+        m.scanEntry = cur
+        m.scanSpeed = 2 * dir
     else if (dir > 0) = (m.scanSpeed > 0) then
-        if Abs(m.scanSpeed) < 128 then m.scanSpeed = m.scanSpeed * 2   ' faster
-    else if Abs(m.scanSpeed) > 4 then
+        if Abs(m.scanSpeed) < 64 then m.scanSpeed = m.scanSpeed * 2   ' faster
+    else if Abs(m.scanSpeed) > 2 then
         m.scanSpeed = m.scanSpeed / 2   ' slower
     else
-        m.scanSpeed = 4 * dir   ' the other way
+        m.scanSpeed = 2 * dir   ' the other way
+    end if
+    if scanAudible() then
+        startScanStream()
+    else if first then
+        m.scanQ = invalid
+        if m.scanWasPlaying then m.audio.control = "pause"
+        m.scanTimer.control = "start"
     end if
     showNowPlaying()
     showHints()
 end sub
 
+' The track from m.scanPos at m.scanSpeed, from the proxy. Rewind plays a
+' window of the track backwards (about 20 s of listening, at most 5 min of
+' the track); the next window follows when it ends.
+sub startScanStream()
+    e = m.scanEntry
+    cfg = getConfig()
+    m.scanQ = e.qid
+    m.scanStart = m.scanPos
+    s = m.scanSpeed
+    url = proxyBaseUrl(cfg) + "/music?start=" + Str(m.scanStart).Trim() + "&speed=" + s.ToStr()
+    if s < 0 then
+        w = 20 * Abs(s)
+        if w > 300 then w = 300
+        if w > m.scanStart then w = m.scanStart
+        m.scanWindow = w
+        url = url + "&len=" + Str(w).Trim()
+    end if
+    url = url + "&u=" + urlEscape(e.url)
+    c = CreateObject("roSGNode", "ContentNode")
+    c.url = url
+    c.title = e.title
+    c.streamFormat = "flac"
+    if cfg.user <> "" then c.HttpHeaders = ["Authorization:" + basicAuthHeader(cfg)]
+    m.scanStarting = true   ' (positions from the stream before are not this one's)
+    m.audio.control = "stop"
+    m.audio.setHttpAgent(CreateObject("roHttpAgent"))
+    m.audio.contentIsPlaylist = false
+    m.audio.content = c
+    m.audio.control = "play"
+end sub
+
+sub onScanPosition()
+    if m.scanStarting then return
+    p = m.audio.position
+    if p = invalid then return
+    t = m.scanStart + p * m.scanSpeed
+    if t < 0 then t = 0
+    dur = trackLength(m.scanEntry)
+    if dur > 0 and t > dur then t = dur
+    m.scanPos = t
+    showNowPlaying()
+end sub
+
+sub onScanState(st as string)
+    if st = "playing" then m.scanStarting = false
+    if st = "finished" then
+        if m.scanSpeed > 0 then
+            ' fast forward reached the end: on to the next track
+            i = indexOfQid(m.scanQ)
+            endScan()
+            if i >= 0 and i + 1 < m.playlist.Count() then
+                restartAt(i + 1, 0)
+                trackChanged()
+            else
+                stopMusic()
+            end if
+        else
+            m.scanPos = m.scanStart - m.scanWindow
+            if m.scanPos <= 0.5 then
+                m.scanPos = 0
+                commitScan()   ' at the start: play from there
+            else
+                startScanStream()   ' the next window back
+            end if
+        end if
+        return
+    end if
+    if st = "error" then
+        commitScan()   ' the proxy could not: play on from where it got to
+        return
+    end if
+    shareMusicState()
+    showNowPlaying()
+end sub
+
+' Without the proxy: the position runs on screen.
 sub onScanTick()
-    if m.scanSpeed = 0 then return
+    if m.scanSpeed = 0 or m.scanQ <> invalid then return
     cur = currentTrack()
     if cur = invalid then
         cancelScan()
@@ -1293,12 +1580,12 @@ sub onScanTick()
     dur = trackLength(cur)
     if p <= 0 then
         m.scanPos = 0
-        commitScan()   ' at the start: play from there
+        commitScan()
         return
     end if
     if dur > 0 and p >= dur then
         endScan()
-        skipTrack(1)   ' past the end: the next track
+        skipTrack(1)
         return
     end if
     m.scanPos = p
@@ -1306,7 +1593,9 @@ sub onScanTick()
 end sub
 
 sub endScan()
+    if m.scanSpeed = 0 and m.scanQ = invalid then return
     m.scanSpeed = 0
+    m.scanQ = invalid
     m.scanTimer.control = "stop"
     showHints()
 end sub
@@ -1314,16 +1603,41 @@ end sub
 ' Play from the place reached.
 sub commitScan()
     if m.scanSpeed = 0 then return
+    e = m.scanEntry
+    t = Int(m.scanPos)
+    audible = m.scanQ <> invalid
     endScan()
-    seekTrack(Int(m.scanPos))
+    if not audible then
+        seekTrack(t)
+        showNowPlaying()
+        return
+    end if
+    i = indexOfQid(e.qid)
+    if i < 0 then return
+    dur = trackLength(e)
+    if dur > 0 and t > dur - 2 then
+        if i + 1 < m.playlist.Count() then restartAt(i + 1, 0) else stopMusic()
+    else
+        restartAt(i, t)
+    end if
     showNowPlaying()
 end sub
 
 ' Back to where it was (playing again if it was).
 sub cancelScan()
     if m.scanSpeed = 0 then return
+    e = m.scanEntry
+    audible = m.scanQ <> invalid
     endScan()
-    if m.scanWasPlaying and m.audio.state = "paused" then m.audio.control = "resume"
+    if not audible then
+        if m.scanWasPlaying and m.audio.state = "paused" then m.audio.control = "resume"
+        showNowPlaying()
+        return
+    end if
+    i = indexOfQid(e.qid)
+    if i < 0 then return
+    restartAt(i, Int(m.scanFrom))
+    if not m.scanWasPlaying then m.pauseOnPlay = true
     showNowPlaying()
 end sub
 
@@ -1385,25 +1699,27 @@ end sub
 
 sub onAudioState()
     st = m.audio.state
+    if m.scanQ <> invalid then
+        onScanState(st)
+        return
+    end if
+    if m.srcStarting and (st = "finished" or st = "error" or st = "stopped") and m.srcStale then
+        return   ' (the end of the source just replaced)
+    end if
+    if st = "buffering" or st = "playing" then m.srcStale = false
     shareMusicState()
+    if st = "playing" then m.srcStarting = false
     if st = "paused" and m.scanSpeed = 0 then saveMusicPos()
-    if st = "finished" and not m.gapless and m.plIdx <> invalid and m.plIdx + 1 < m.playlist.Count() then
-        ' tracks added to the playlist after the Roku's own list was made
-        restartAt(m.plIdx + 1, 0)
-        return
-    end if
-    if st = "finished" then
-        saveMusicPos()   ' (played to the end: forgotten)
-        m.posUrl = ""
-    end if
-    if st = "finished" and m.gapless and m.segEnd < m.playlist.Count() then
-        startStream(m.segEnd, 0)   ' the tracks that did not fit in the last stream
-        return
+    if st = "playing" and m.pauseOnPlay = true then
+        m.pauseOnPlay = false
+        m.audio.control = "pause"
     end if
     if st = "error" and m.gapless and m.playlist.Count() > 0 then
         ' the proxy could not do it: the Roku's own playlist instead
         m.gaplessBroken = true
-        startPlaylist(playIndex())
+        i = playIndex()
+        if i < 0 then i = 0
+        restartAt(i, 0)
         return
     end if
     if st = "playing" and m.seekOnPlay > 0 then
@@ -1411,10 +1727,26 @@ sub onAudioState()
         m.seekOnPlay = 0
     end if
     if st = "finished" then
+        saveMusicPos()   ' (played to the end: forgotten)
+        m.posUrl = ""
+        ' the loaded tracks have all played: the queue's next, if any
+        nxt = -1
+        if m.srcQ <> invalid and m.srcQ.Count() > 0 then
+            pi = indexOfQid(m.srcQ.Peek())
+            if pi >= 0 then nxt = pi + 1
+        end if
+        if nxt > 0 and nxt < m.playlist.Count() then
+            restartAt(nxt, 0)
+            trackChanged()
+            return
+        end if
         m.playlist = []
+        m.playOrder = []
+        m.srcQ = []
         m.playingUrl = ""
         m.nowPlaying.visible = false
         closeOverlay()
+        closePlaylistView()
     else if st = "error" then
         m.npState.text = "Could not play: " + m.audio.errorMsg
     end if
@@ -1423,13 +1755,20 @@ sub onAudioState()
     showNowPlaying()
     refreshRows()
     showHints()
+    refreshPlaylistView()
 end sub
 
-' The next track started: if the list was on the one before, follow it.
+' The Roku's own playlist went on to its next track.
 sub onAudioIndex()
+    if m.scanQ <> invalid or m.gapless then return
+    if not followSource() then trackChanged()
+end sub
+
+' A new track is playing: the list follows it if it was on the one before.
+sub trackChanged()
     cur = currentTrack()
     if cur <> invalid then
-        m.plIdx = playIndex()
+        m.lastPlIdx = playIndex()
         fi = focusedItem()
         if fi <> invalid and fi.url = m.playingUrl and m.playingUrl <> cur.url then
             idx = listIndexOfUrl(cur.url)
@@ -1443,20 +1782,299 @@ sub onAudioIndex()
     end if
     showNowPlaying()
     refreshRows()
+    refreshPlaylistView()
 end sub
 
 sub onAudioPosition()
-    noteMusicPos()
-    if m.gapless and m.playlist.Count() > 0 then
-        i = playIndex()
-        if i <> m.lastIdx then
-            m.lastIdx = i
-            onAudioIndex()   ' the next track has begun within the stream
-            return
-        end if
+    if m.scanQ <> invalid then
+        onScanPosition()
+        return
     end if
+    noteMusicPos()
+    if m.gapless and followSource() then return
     showNowPlaying()
 end sub
+
+' ---------- Playlist (the play queue), full screen ----------
+' Up/Down choose, OK opens an entry's menu (play, move, play next, remove,
+' info, shuffle, clear), Play/Pause pauses, Instant Replay goes to the
+' playing entry, Back closes it. Moving: Up/Down carry the entry, OK or
+' Back puts it down.
+
+sub openPlaylistView(fromOverlay as boolean)
+    if m.playlist.Count() = 0 then return
+    m.plFromOverlay = fromOverlay
+    if m.ovOpen then closeOverlay()
+    m.plOpen = true
+    m.plMoving = -1
+    m.plView.visible = true
+    m.plList.content = CreateObject("roSGNode", "ContentNode")
+    m.plRows = 0
+    m.plBadged = []
+    addPlaylistRows()
+    i = playIndex()
+    if i > 0 and i < m.plRows then m.plList.jumpToItem = i
+    m.focusTarget = m.plList   ' (where a dialog returns the keys)
+    m.plList.setFocus(true)
+    showPlaylistHeading()
+    showHints()
+end sub
+
+sub closePlaylistView()
+    if not m.plOpen then return
+    m.plOpen = false
+    m.plMoving = -1
+    m.plRowTimer.control = "stop"
+    m.plView.visible = false
+    m.plList.content = CreateObject("roSGNode", "ContentNode")
+    m.focusTarget = m.list
+    if m.top.visible then m.list.setFocus(true)
+    showHints()
+end sub
+
+' 250 rows at a time (see addRows).
+sub addPlaylistRows()
+    last = m.playlist.Count() - 1
+    if last > m.plRows + 249 then last = m.plRows + 249
+    nodes = []
+    for i = m.plRows to last
+        c = CreateObject("roSGNode", "ContentNode")
+        fillPlaylistRow(c, i)
+        nodes.Push(c)
+    end for
+    if nodes.Count() > 0 then m.plList.content.appendChildren(nodes)
+    m.plRows = last + 1
+    if m.plRows < m.playlist.Count() then m.plRowTimer.control = "start"
+end sub
+
+sub onPlRowTimer()
+    if m.plOpen then addPlaylistRows()
+end sub
+
+sub fillPlaylistRow(c as object, i as integer)
+    it = m.playlist[i]
+    c.title = it.title
+    parts = []
+    if it.artist <> "" then parts.Push(it.artist)
+    if it.album <> "" then parts.Push(it.album)
+    if it.duration > 0 then parts.Push(formatDuration(it.duration))
+    badge = ""
+    color = "0x2E9BFFFF"
+    if i = m.plMoving then
+        badge = "Moving"
+        color = "0xFFB020FF"
+    else if i = playIndex() then
+        badge = "Playing"
+        if m.audio.state = "paused" then badge = "Paused"
+    end if
+    fields = { line2: parts.Join("  -  "), badge: badge, badgeColor: color, w: 1740 }
+    if c.hasField("line2") then c.setFields(fields) else c.addFields(fields)
+end sub
+
+' The rows whose badge may have changed (playing, paused, moving), or
+' (full) all of them again, after the order changed.
+sub refreshPlaylistView(full = false as boolean)
+    if not m.plOpen then return
+    if full then
+        keep = m.plList.itemFocused
+        m.plList.content = CreateObject("roSGNode", "ContentNode")
+        m.plRows = 0
+        addPlaylistRows()
+        if keep > 0 and keep < m.plRows then m.plList.jumpToItem = keep
+    else
+        content = m.plList.content
+        rows = m.plBadged
+        rows.Push(playIndex())
+        rows.Push(m.plMoving)
+        for each i in rows
+            if i >= 0 and i < content.getChildCount() and i < m.playlist.Count() then fillPlaylistRow(content.getChild(i), i)
+        end for
+    end if
+    m.plBadged = [playIndex(), m.plMoving]
+    showPlaylistHeading()
+end sub
+
+sub showPlaylistHeading()
+    n = m.playlist.Count()
+    t = n.ToStr() + " tracks"
+    if n = 1 then t = "1 track"
+    i = playIndex()
+    if i >= 0 then t = t + "   " + Chr(183) + "   playing " + (i + 1).ToStr()
+    if shuffleOn() then t = t + "   " + Chr(183) + "   shuffle on"
+    m.plCount.text = t
+end sub
+
+sub onPlaylistSelected()
+    if not m.plOpen or m.plMoving >= 0 then return
+    showEntryMenu(m.plList.itemFocused)
+end sub
+
+sub showEntryMenu(i as integer)
+    if i < 0 or i >= m.playlist.Count() then return
+    it = m.playlist[i]
+    m.plMenuQ = it.qid
+    m.plActions = []
+    labels = []
+    playing = i = playIndex()
+    if playing then
+        if m.audio.state = "paused" then labels.Push("Resume") else labels.Push("Show now playing")
+        m.plActions.Push("now")
+    else
+        labels.Push("Play now")
+        m.plActions.Push("play")
+    end if
+    if m.playlist.Count() > 1 then
+        labels.Push("Move")
+        m.plActions.Push("move")
+    end if
+    cur = playIndex()
+    if not playing and cur >= 0 and i <> cur + 1 then
+        labels.Push("Play next")
+        m.plActions.Push("next")
+    end if
+    labels.Push("Remove from playlist")
+    m.plActions.Push("remove")
+    labels.Push("Info")
+    m.plActions.Push("info")
+    if shuffleOn() then labels.Push("Shuffle: on (turn off)") else labels.Push("Shuffle: off (turn on)")
+    m.plActions.Push("shuffle")
+    labels.Push("Clear playlist (stop)")
+    m.plActions.Push("clear")
+    lines = []
+    who = []
+    if it.artist <> "" then who.Push(it.artist)
+    if it.album <> "" then who.Push(it.album)
+    if who.Count() > 0 then lines.Push(who.Join("  -  "))
+    lines.Push((i + 1).ToStr() + " of " + m.playlist.Count().ToStr() + " in the playlist")
+    showDialog(it.title, lines, labels, onEntryMenu, 0)
+end sub
+
+sub onEntryMenu(idx as integer)
+    if idx < 0 or idx >= m.plActions.Count() then return
+    a = m.plActions[idx]
+    i = indexOfQid(m.plMenuQ)
+    if i < 0 then return
+    if a = "now" then
+        if m.audio.state = "paused" then m.audio.control = "resume"
+        closePlaylistView()
+        openOverlay()
+    else if a = "play" then
+        restartAt(i, 0)
+        trackChanged()
+    else if a = "move" then
+        m.plMoving = i
+        m.plView.setFocus(true)   ' Up/Down come here, not to the list
+        refreshPlaylistView()
+        showHints()
+    else if a = "next" then
+        e = m.playlist[i]
+        m.playlist.Delete(i)
+        cur = playIndex()
+        insertEntry(e, cur + 1)
+        orderFollowsQueue()
+        refreshPlaylistView(true)
+        m.plList.jumpToItem = cur + 1
+    else if a = "remove" then
+        removeEntry(i)
+    else if a = "info" then
+        showTrackInfo(m.playlist[i])
+    else if a = "shuffle" then
+        toggleShuffle()
+    else if a = "clear" then
+        stopMusic()
+    end if
+end sub
+
+sub insertEntry(e as object, at as integer)
+    out = []
+    for k = 0 to m.playlist.Count() - 1
+        if k = at then out.Push(e)
+        out.Push(m.playlist[k])
+    end for
+    if at >= m.playlist.Count() then out.Push(e)
+    m.playlist = out
+    m.qidCache = -1
+end sub
+
+' With shuffle off, the queue's order (as edited) is the order to come
+' back to after shuffle.
+sub orderFollowsQueue()
+    if not shuffleOn() then m.playOrder = copyArray(m.playlist)
+end sub
+
+sub removeEntry(i as integer)
+    e = m.playlist[i]
+    playing = i = playIndex()
+    if playing and i + 1 >= m.playlist.Count() then
+        stopMusic()   ' the last one, playing
+        return
+    end if
+    m.playlist.Delete(i)
+    m.qidCache = -1
+    for k = 0 to m.playOrder.Count() - 1
+        if m.playOrder[k].qid = e.qid then
+            m.playOrder.Delete(k)
+            exit for
+        end if
+    end for
+    if playing then
+        restartAt(i, 0)   ' the one that took its place
+        trackChanged()
+    end if
+    if m.plOpen then
+        m.plList.content.removeChildIndex(i)
+        m.plRows = m.plList.content.getChildCount()
+        refreshPlaylistView()
+    end if
+end sub
+
+function onPlaylistKey(key as string) as boolean
+    if m.plMoving >= 0 then
+        i = m.plMoving
+        if key = "up" or key = "down" then
+            j = i + 1
+            if key = "up" then j = i - 1
+            if j >= 0 and j < m.playlist.Count() then
+                t = m.playlist[i]
+                m.playlist[i] = m.playlist[j]
+                m.playlist[j] = t
+                m.qidCache = -1
+                m.plMoving = j
+                orderFollowsQueue()
+                content = m.plList.content
+                if j < content.getChildCount() and i < content.getChildCount() then
+                    fillPlaylistRow(content.getChild(i), i)
+                    fillPlaylistRow(content.getChild(j), j)
+                end if
+                m.plList.jumpToItem = j
+                m.plBadged = [playIndex(), j]
+                showPlaylistHeading()
+            end if
+        else if key = "OK" or key = "back" or key = "play" then
+            m.plMoving = -1
+            m.plList.setFocus(true)
+            refreshPlaylistView()
+            showHints()
+        end if
+        return true
+    end if
+    if key = "back" then
+        closePlaylistView()
+        if m.plFromOverlay then openOverlay()
+    else if key = "play" then
+        toggleMusic()
+    else if key = "replay" then
+        i = playIndex()
+        if i >= 0 and i < m.plRows then m.plList.jumpToItem = i
+    else if key = "up" or key = "down" then
+        return listWrapKey(m.plList, key)
+    else if key = "rewind" or key = "fastforward" then
+        dir = 1
+        if key = "rewind" then dir = -1
+        listPage(m.plList, dir, 7)
+    end if
+    return true
+end function
 
 sub showNowPlaying()
     cur = currentTrack()
@@ -1513,6 +2131,7 @@ end sub
 ' ---------- Full-screen controls (like the video player's) ----------
 
 sub openOverlay()
+    if m.plOpen then return   ' (the playlist is in front)
     if currentTrack() = invalid then
         ' between tracks, or a stream restarting: open once it plays
         m.ovPending = m.playlist.Count() > 0
@@ -1527,6 +2146,8 @@ sub openOverlay()
         { id: "next", icon: "stepfwd", label: "Next track" }
         { id: "shuffle", icon: "shuffle", label: "Shuffle" }
         { id: "search", icon: "search", label: "Search titles" }
+        { id: "info", icon: "info", label: "Track info" }
+        { id: "playlist", icon: "playlist", label: "Playlist" }
         { id: "stop", icon: "stop", label: "Stop" }
     ]
     m.ovButtons.removeChildrenIndex(m.ovButtons.getChildCount(), 0)
@@ -1636,6 +2257,12 @@ function onOverlayKey(key as string) as boolean
             skipTrack(1)
         else if id = "shuffle" then
             toggleShuffle()
+        else if id = "info" then
+            cur = currentTrack()
+            if cur <> invalid then showTrackInfo(cur)
+        else if id = "playlist" then
+            openPlaylistView(true)
+            return true
         else if id = "search" then
             if canSearch() then
                 closeOverlay()
@@ -1970,6 +2597,14 @@ end sub
 ' ---------- Hints and keys ----------
 
 sub showHints()
+    if m.plOpen then
+        if m.plMoving >= 0 then
+            showHint(m.hint, "{up}{down}  Move it      OK  {back}  Put it here")
+        else
+            showHint(m.hint, "OK  Play, move, remove...      {play}  Pause / resume      {replay}  Go to playing      {rew}{fwd}  Page      {back}  Close")
+        end if
+        return
+    end if
     if m.ovOpen then
         if m.scanSpeed <> 0 then
             showHint(m.hint, "{rew}{fwd}  faster / slower      OK  {play}  play from here      {back}  cancel")
@@ -2003,7 +2638,7 @@ sub showHints()
     if m.mode <> "music" then
         showHint(m.hint, "OK  Open / play      " + az + "{rew}{fwd}  Page      " + back)
     else if focusOnPlaying() then
-        showHint(m.hint, "OK  Track menu      {play}  Pause / resume      {left}{right}  Previous / next track      {rew}{fwd}  Page      " + back)
+        showHint(m.hint, "OK  Now playing      {play}  Pause / resume      {left}{right}  Previous / next track      {rew}{fwd}  Page      " + back)
     else if m.playlist.Count() = 0 then
         showHint(m.hint, "OK  Open / menu      " + playIt + az + "{rew}{fwd}  Page      " + back)
     else
@@ -2036,6 +2671,7 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if m.plOpen then return onPlaylistKey(key)
     if m.ovOpen then return onOverlayKey(key)
     if m.inAz and onAzKey(key) return true
     if m.searchOpen then

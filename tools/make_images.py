@@ -127,6 +127,13 @@ def ctl_icons(size=56):
     d.line([(9.2 * u, 9.2 * u), (13.5 * u, 13.5 * u)], fill=W, width=int(2.2 * u))
     save(im, "search")
 
+    # playlist: three lines, a play triangle by the last
+    im, d = new()
+    for y in (4, 7.5, 11):
+        d.rectangle([2 * u, (y - 0.8) * u, (9 if y == 11 else 13) * u, (y + 0.8) * u], fill=W)
+    tri(d, 10.5 * u, 14.5 * u, 11 * u, 2.2 * u)
+    save(im, "playlist")
+
 os.makedirs(OUT, exist_ok=True)
 spinner(48, "spinner.png")
 def home_icons(size=200):
