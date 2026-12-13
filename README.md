@@ -298,6 +298,7 @@ manifest
 source/main.brs                 entry point
 components/MainScene.*          switches between screens
 components/HomeScreen.*         home menu tiles
+config/home.xml                 home menu layout: tiles, columns, tile size
 components/RecordingsScreen.*   list, details, options/info/delete
 components/RecordingItem.xml    list row
 components/TimersScreen.*       timers list, details, timer editing
@@ -306,7 +307,7 @@ components/EpgGrid.brs          TV guide grid (timeline) view
 components/SearchKeyboard.*     search keyboard
 components/SpinDialog.*         spin-wheel picker (timer times)
 components/PlayerScreen.*       video + custom transport controls + resume saving
-components/SettingsScreen.*     server / login / step sizes / DLNA server search
+components/SettingsScreen.*     settings table (SettingItem.xml rows) / DLNA server search
 components/MediaScreen.*        Video and Music: DLNA folders, music playback
 components/DvdScreen.*          DVD: menu pictures, buttons, options; titles play in the player
 components/DlnaTask.*           DLNA: SSDP search, device description, ContentDirectory browsing

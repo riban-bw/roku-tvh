@@ -4,7 +4,7 @@
 #                                               installed as squashfs)
 APP     := tvh-recordings
 ZIP     := out/$(APP).zip
-SOURCES := manifest $(shell find source components images -type f)
+SOURCES := manifest $(shell find source components images config -type f)
 ROKU_USER ?= rokudev
 ROKU_IP   ?= 192.168.1.151
 
@@ -15,7 +15,7 @@ ROKU_IP   ?= 192.168.1.151
 $(ZIP): $(SOURCES)
 	@mkdir -p out/stage
 	@rm -f $@
-	zip -q -r $@ manifest source components images
+	zip -q -r $@ manifest source components images config
 	@tag=$$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^[^0-9]*//'); \
 	major=$$(echo "$$tag" | cut -d. -f1); minor=$$(echo "$$tag" | cut -s -d. -f2); \
 	[ -n "$$major" ] || major=0; [ -n "$$minor" ] || minor=0; \

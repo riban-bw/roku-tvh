@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Top-level menu: large tiles (Live TV, Recordings, Timers, [Video, Music,] Settings).
-     Left/Right move, OK opens the view, Back offers to exit. -->
+<!-- Top-level menu: a grid of large tiles, laid out by pkg:/config/home.xml.
+     The arrows move, OK opens the view, Back offers to exit. -->
 <component name="HomeScreen" extends="Group">
     <interface>
         <function name="activate" />

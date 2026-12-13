@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home menu layout, read when the app starts.
+
+     <home>
+       columns     tiles in a row; further tiles wrap onto more rows (a
+                   last row with fewer tiles is centred)
+       tileWidth, tileHeight, gap
+                   tile size and the space between tiles, in pixels on the
+                   1920x1080 screen; the grid is centred below the title
+       iconSize    icon width and height
+     <tile>        one per view, in order (left to right, then down)
+       id          the view: epg, recordings, timers, video, music, dvd or
+                   settings
+       label       text under the icon
+       icon        image, e.g. pkg:/images/home_live.png
+       needs       optional: video, music or dvd - the tile only shows when
+                   that is available (a DLNA server for video and music, a
+                   disc for dvd)
+     Remove a tile to leave that view out of the menu. -->
+<home columns="4" tileWidth="360" tileHeight="340" gap="40" iconSize="180">
+    <tile id="epg" label="Live TV" icon="pkg:/images/home_live.png" />
+    <tile id="recordings" label="Recordings" icon="pkg:/images/home_recordings.png" />
+    <tile id="timers" label="Timers" icon="pkg:/images/home_timers.png" />
+    <tile id="video" label="Video" icon="pkg:/images/home_video.png" needs="video" />
+    <tile id="music" label="Music" icon="pkg:/images/home_music.png" needs="music" />
+    <tile id="dvd" label="DVD" icon="pkg:/images/home_dvd.png" needs="dvd" />
+    <tile id="settings" label="Settings" icon="pkg:/images/home_settings.png" />
+</home>
