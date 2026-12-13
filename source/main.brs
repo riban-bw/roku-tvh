@@ -24,10 +24,8 @@ sub Main(args as dynamic)
     screen.Show()
     memory = watchMemory(port)
 
-    ' Settings sent from a phone or computer on the network, so a long value
-    ' need not be typed with the remote:
-    '   curl -d '' "http://<roku>:8060/launch/<app id>?tmdbKey=<key>"
-    '   curl -d '' "http://<roku>:8060/input?tmdbKey=<key>"   (app running)
+    ' Settings passed as launch or input parameters, so a long value need
+    ' not be typed with the remote (see docs/user-guide.md).
     applyRemoteSettings(args, globalNode)
     input = CreateObject("roInput")
     if input <> invalid then input.SetMessagePort(port)

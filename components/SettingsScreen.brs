@@ -15,7 +15,7 @@ sub init()
         { id: "liveProfile", label: "Live TV stream profile", hint: "Name of a tvheadend stream profile, e.g. one that transcodes to H.264 + AAC. Leave empty for the server default.", secret: false }
         { id: "sortIgnore", label: "Ignore when sorting by title", hint: "Leading words skipped by the Title A-Z / Z-A sort, separated by commas, e.g. The, A, An. Leave empty to sort on the full title.", secret: false }
         { id: "resumeShared", label: "Resume points", hint: "Where the point to resume a recording from is kept: on the tvheadend server, shared by every Roku (and Kodi), or on this Roku only.", secret: false }
-        { id: "tmdbKey", label: "TMDB API key (recording pictures)", hint: "A free API key (v3) from themoviedb.org: Settings > API in your account there. Pictures are looked up by title for recordings that tvheadend has none for. Leave empty to turn this off." + tmdbRemoteHint() + " This product uses the TMDB API but is not endorsed or certified by TMDB.", secret: false }
+        { id: "tmdbKey", label: "TMDB API key (recording pictures)", hint: "A free API key (v3) from themoviedb.org: Settings > API in your account there. Pictures are looked up by title for recordings that tvheadend has none for. Leave empty to turn this off. This product uses the TMDB API but is not endorsed or certified by TMDB.", secret: false }
         { id: "diskWarn", label: "Low disk warning", hint: "The disk bar under Recordings and Timers turns red when free space falls below this, e.g. 50GB, 500MB, 1TB or 10% (of the disk). off = never.", secret: false }
         { id: "dlnaServer", label: "DLNA media server (Video, Music)", hint: "The address of a DLNA / UPnP media server, e.g. 192.168.1.245:8200 or its description URL. Leave empty to turn Video and Music off.", secret: false }
         { id: "musicIdle", label: "Show music player after", hint: "While music plays, seconds without a key press before the app goes to the playing track and shows the full-screen music player. off = never.", secret: false }
@@ -40,19 +40,6 @@ sub onConfigChanged()
     m.cfg = getConfig()
     buildList()
 end sub
-
-' Typing the key with the remote is slow: it can be sent from a phone or
-' computer on the same network instead.
-function tmdbRemoteHint() as string
-    ip = ""
-    addrs = CreateObject("roDeviceInfo").GetIPAddrs()
-    for each k in addrs
-        if ip = "" then ip = addrs[k]
-    end for
-    if ip = "" then ip = "<this Roku's address>"
-    id = CreateObject("roAppInfo").GetID()
-    return " Or send it from a computer on this network: curl -d '' " + Chr(34) + "http://" + ip + ":8060/launch/" + id + "?tmdbKey=YOUR_KEY" + Chr(34)
-end function
 
 sub buildList()
     root = CreateObject("roSGNode", "ContentNode")
