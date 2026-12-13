@@ -43,6 +43,11 @@ sub init()
     updateClock()
     m.playerReturn = "recordings"
     m.lastView = "recordings"
+    m.deviceInfo = CreateObject("roDeviceInfo")
+    m.idleShown = false
+    m.idleTimer = m.top.findNode("idleTimer")
+    m.idleTimer.observeField("fire", "onIdleTimer")
+    m.idleTimer.control = "start"
 
     if getConfig().host.Trim() = "" then
         showSettings()
@@ -311,5 +316,41 @@ function onKeyEvent(key as string, press as boolean) as boolean
         m.global.musicCommand = "resume"
         return true
     end if
+    return false
+end function
+
+' ---------- Music: back to the playing track when idle ----------
+
+' While music plays, after Settings > Show music player after (seconds)
+' without a key press, go to Music, on the playing track, with the
+' full-screen player showing. Once per spell of inactivity, and not while
+' a menu, keyboard or video is up.
+sub onIdleTimer()
+    if m.global.musicState <> "playing" then return
+    idle = m.deviceInfo.TimeSinceLastKeypress()
+    limit = getConfig().musicIdle.ToInt()
+    if limit <= 0 or idle < limit then
+        m.idleShown = false
+        return
+    end if
+    if m.idleShown then return
+    m.idleShown = true
+    if m.dlna = invalid or m.player.visible or m.settings.visible or busyWithDialog() then return
+    if not m.media.visible or m.mediaMode <> "music" then showMedia("music")
+    m.media.callFunc("showPlaying", {})
+end sub
+
+' A menu, picker or keyboard has the keys (leaving it could lose changes).
+function busyWithDialog() as boolean
+    if m.top.dialog <> invalid and m.top.dialog.isInFocusChain() then return true
+    n = m.top.focusedChild
+    depth = 0
+    while n <> invalid and depth < 20
+        t = n.subtype()
+        if t = "MenuDialog" or t = "SpinDialog" or t = "SearchKeyboard" or t = "StandardKeyboardDialog" then return true
+        if n.focusedChild = invalid or n.focusedChild.isSameNode(n) then exit while
+        n = n.focusedChild
+        depth = depth + 1
+    end while
     return false
 end function

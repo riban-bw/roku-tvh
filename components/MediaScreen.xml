@@ -7,6 +7,8 @@
         <function name="activate" />
         <!-- stop the music (before other playback starts) -->
         <function name="stopAudio" />
+        <!-- go to the playing track and show the full-screen music player -->
+        <function name="showPlaying" />
         <!-- a video to play: { rec, start } as for the player -->
         <field id="playRequest" type="assocarray" alwaysNotify="true" />
         <field id="exitRequest" type="boolean" alwaysNotify="true" />

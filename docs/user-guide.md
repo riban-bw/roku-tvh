@@ -160,6 +160,8 @@ The app can play from a DLNA media server such as MiniDLNA/ReadyMedia, Jellyfin,
 
 In the Music list, while music plays, **Rewind/Fast Fwd** also step back and forward within the track (they page the list when nothing is playing). On the playing track, **Left/Right** go to the previous and next track, and **OK** opens the music controls. **Instant Replay** goes to the playing track from anywhere in Music.
 
+While music plays, after a spell without a key press (Settings → *Show music player after*, default 20 seconds) the app goes to Music, on the playing track, and shows the music controls full screen. It does not do this while a menu, keyboard or video is showing.
+
 ## DVD
 
 If the server has a DVD drive (e.g. USB) and runs the MPEG-2 converter, a **DVD** tile appears on the home menu. The converter reads the disc with libdvdnav, which runs the disc's own program (first play, menus, title links). Encrypted (CSS) discs need libdvdcss on the server; the app warns when it is missing, because encrypted discs then show garbled video.
@@ -189,6 +191,7 @@ Settings are shown as a table of settings and their values, with the app's versi
 | TMDB API key | A free v3 API key from themoviedb.org, for recording pictures; empty turns this off |
 | Low disk warning | Free space below which the disk bar turns red, e.g. `50GB`, `500MB`, `1TB` or `10%`; `off` never |
 | DLNA media server | The media server for Video and Music; see [Video and Music](#video-and-music-dlna) |
+| Show music player after | While music plays, seconds without a key press before the app goes to the playing track and shows the full-screen music player (default 20); `off` never |
 | MPEG-2 converter | `auto` (the Tvheadend server, port 9983), `off`, or an address such as `192.168.1.245:9983` |
 
 ## Notes

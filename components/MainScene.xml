@@ -14,5 +14,7 @@
         <!-- date and time, top right of every screen except the player -->
         <Label id="clock" translation="[1030,50]" width="800" horizAlign="right" font="font:SmallSystemFont" color="0xD8DEE4FF" />
         <Timer id="clockTimer" duration="5" repeat="true" />
+        <!-- music playing and no key pressed for a while: show the music player -->
+        <Timer id="idleTimer" duration="2" repeat="true" />
     </children>
 </component>

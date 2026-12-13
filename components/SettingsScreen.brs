@@ -18,6 +18,7 @@ sub init()
         { id: "tmdbKey", label: "TMDB API key (recording pictures)", hint: "A free API key (v3) from themoviedb.org: Settings > API in your account there. Pictures are looked up by title for recordings that tvheadend has none for. Leave empty to turn this off. This product uses the TMDB API but is not endorsed or certified by TMDB.", secret: false }
         { id: "diskWarn", label: "Low disk warning", hint: "The disk bar under Recordings and Timers turns red when free space falls below this, e.g. 50GB, 500MB, 1TB or 10% (of the disk). off = never.", secret: false }
         { id: "dlnaServer", label: "DLNA media server (Video, Music)", hint: "The address of a DLNA / UPnP media server, e.g. 192.168.1.245:8200 or its description URL. Leave empty to turn Video and Music off.", secret: false }
+        { id: "musicIdle", label: "Show music player after", hint: "While music plays, seconds without a key press before the app goes to the playing track and shows the full-screen music player. off = never.", secret: false }
         { id: "mpeg2Proxy", label: "MPEG-2 converter", hint: "The proxy service that converts MPEG-2 to H.264. auto = the tvheadend server on port 9983; off = never use it; or an address such as 192.168.1.245:9983.", secret: false }
     ]
     m.kbd = invalid
@@ -42,6 +43,7 @@ sub buildList()
             if v = "" and f.id = "liveProfile" then v = "(server default)"
             if v = "" and f.id = "sortIgnore" then v = "(nothing)"
             if v = "" and f.id = "mpeg2Proxy" then v = "off"
+            if f.id = "musicIdle" and v <> "off" then v = v + " seconds"
             if f.id = "dlnaServer" then
                 if v = "" then
                     v = "(off)"
@@ -118,6 +120,9 @@ sub onKeyboardButton()
         if f.id = "port" or f.id = "skipBack" or f.id = "skipFwd" then
             n = v.ToInt()
             if n > 0 then v = n.ToStr() else v = configDefaults()[f.id]
+        else if f.id = "musicIdle" then
+            n = v.ToInt()
+            if n > 0 then v = n.ToStr() else v = "off"
         end if
         m.cfg[f.id] = v
         setConfigValue(f.id, v)

@@ -65,6 +65,7 @@ sub init()
     m.ovButtons = m.top.findNode("ovButtons")
     m.ovLabel = m.top.findNode("ovLabel")
     m.ovOpen = false
+    m.ovPending = false   ' open the full-screen player once a track is playing
     m.focusTarget = m.list
     m.az = m.top.findNode("az")
     m.inAz = false
@@ -683,6 +684,16 @@ function focusOnPlaying() as boolean
     return m.mode = "music" and isPlaying(focusedItem())
 end function
 
+' After a while without a key press (see MainScene): the playing track in
+' the list, and the full-screen player over it.
+function showPlaying(params as dynamic) as dynamic
+    if m.playlist.Count() = 0 then return false
+    if m.ovOpen then return true
+    goToPlaying()
+    openOverlay()
+    return true
+end function
+
 function stopAudio(params as dynamic) as dynamic
     stopMusic()
     return true
@@ -815,6 +826,7 @@ sub onAudioState()
         m.npState.text = "Could not play: " + m.audio.errorMsg
     end if
     shareMusicState()
+    if m.ovPending and m.top.visible then openOverlay()
     showNowPlaying()
     refreshRows()
     showHints()
@@ -833,6 +845,7 @@ sub onAudioIndex()
             end if
         end if
         m.playingUrl = cur.url
+        if m.ovPending and m.top.visible then openOverlay()
     end if
     showNowPlaying()
     refreshRows()
@@ -903,7 +916,12 @@ end sub
 ' ---------- Full-screen controls (like the video player's) ----------
 
 sub openOverlay()
-    if currentTrack() = invalid then return
+    if currentTrack() = invalid then
+        ' between tracks, or a stream restarting: open once it plays
+        m.ovPending = m.playlist.Count() > 0
+        return
+    end if
+    m.ovPending = false
     m.ovDefs = [
         { id: "prev", icon: "stepback", label: "Previous track" }
         { id: "back", icon: "rewind", label: "Back " + m.step.ToStr() + " s" }
@@ -942,6 +960,7 @@ sub openOverlay()
 end sub
 
 sub closeOverlay()
+    m.ovPending = false
     if not m.ovOpen then return
     m.ovOpen = false
     m.overlay.visible = false
