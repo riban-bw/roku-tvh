@@ -1,6 +1,6 @@
 # Developer guide
 
-riban Tvheadend Client is a Roku SceneGraph app written in BrightScript. This guide covers building and installing it, versioning, configuring the home menu, and how the code and the server-side proxy are laid out. For using the app, see the [user guide](user-guide.md).
+riban Tvheadend Client is a Roku SceneGraph app written in BrightScript. This guide covers building and installing it, versioning and publishing, configuring the home menu, and how the code and the server-side proxy are laid out. For using the app, see the [user guide](user-guide.md).
 
 ## Build and install
 
@@ -12,7 +12,7 @@ riban Tvheadend Client is a Roku SceneGraph app written in BrightScript. This gu
    This builds `out/tvh-recordings.zip` and installs it as squashfs (smaller on the Roku and quicker to start). `ROKU_IP` defaults to the address in the `Makefile`. Or run `make` and upload `out/tvh-recordings.zip` at `http://<roku-ip>/` with *Install with squashfs*.
 3. On first start, the app opens Settings: enter the server address, port (default 9981), and the username and password if the server needs a login.
 
-Other targets: `make images` regenerates the icons and splash screen (`tools/make_images.py`), and `make clean` removes `out/`.
+Other targets: `make images` regenerates the button and menu icons and the store poster (`tools/make_images.py`; the channel icons and splash screens are drawn by hand), and `make clean` removes `out/`.
 
 ## Versioning
 
@@ -21,7 +21,28 @@ The version shown in the Settings title is `major.minor.build`:
 - **major.minor** come from the most recent git tag, e.g. `v0.1` gives `0.1`. Tag a release to move them on.
 - **build** counts up on every build. The count is kept in `.build_number` (not in git) and restarts at 1 when the tag changes.
 
-`make` writes these into the packaged manifest (via `out/stage/manifest`); the `manifest` in the tree keeps placeholder values and is not changed.
+`make` writes these into the packaged manifest (via `out/stage/manifest`); the `manifest` in the tree is not changed. `make VERSION=1.2.3` sets the version exactly instead and leaves `.build_number` alone.
+
+## Publishing a release
+
+The public channel takes a package signed with your developer key. The Roku makes it from the installed app, so the Roku must hold the key.
+
+1. Once only: create a key with `telnet <roku-ip> 8080` and `genkey`, and keep the password and Dev ID it prints in `.dev_details` (not in git) as `Password: ...` and `DevID: ...`. On another Roku, or after a factory reset, put the key back from any earlier package instead: `make rekey PKG=out/tvh-recordings-1.0.0.pkg ROKU_PASS=yourdevpassword`. Keep `.dev_details` and a package safe: updates to the channel must be signed with the same key.
+2. Package the release:
+   ```sh
+   make package VERSION=1.2.3 ROKU_PASS=yourdevpassword
+   ```
+   This checks the Roku holds the key for the Dev ID, sets the version in the `manifest` in the tree, builds and installs the app with that version, has the Roku sign it, and downloads `out/tvh-recordings-1.2.3.pkg`. The version must be higher than the one published.
+3. Check the version in the Settings title on the Roku, then commit the manifest and tag the release, which also moves later development builds on to `1.2.<build>`:
+   ```sh
+   git commit -m "Version 1.2.3" manifest && git tag v1.2.3
+   ```
+4. In the Roku developer dashboard, open the channel, upload the package under *Package Upload*, update the store listing (what's new, screenshots) if needed, and submit it for review.
+
+### Store artwork
+
+- **Poster** (540×405 JPEG): `docs/store/poster_540x405.jpg`, made from `images/icon_focus_fhd.png` by `make images`.
+- **Screenshots** (1920×1080 JPEG, up to six): `docs/screenshots/`, also shown in the README. With the app showing the screen you want on the Roku, run `ROKU_PASS=yourdevpassword tools/screenshot.sh NAME` to save it as `docs/screenshots/NAME.jpg`. A Roku with a 720p interface captures 1280×720, which is scaled up: a 1080p Roku gives sharper pictures. Only the app's graphics are captured, not video.
 
 ## Home menu layout
 
@@ -50,7 +71,7 @@ Large DLNA folders are fetched as titles only (a `Browse` with a `dc:title` filt
 ## Layout
 
 ```
-manifest                        app manifest (version numbers filled in by make)
+manifest                        app manifest (version numbers filled in by make; the last release's in git)
 config/home.xml                 home menu layout: tiles, columns, tile size
 source/main.brs                 entry point; memory events
 components/MainScene.*          switches between screens
@@ -72,7 +93,8 @@ components/ApiTask.*            HTTP calls to Tvheadend, the proxy and TMDB
 components/common/              shared helpers (settings, formatting, dialogs, disk usage, list navigation,
                                 server change messages, timer editor, new timer, time picking)
 proxy/                          MPEG-2 converter, DVD and gapless music service for the server
-tools/make_images.py            regenerates icons and splash screen
+tools/make_images.py            regenerates button and menu icons, store poster
+tools/screenshot.sh             captures a store screenshot from the Roku
 docs/                           user and developer guides, privacy policy, terms, screenshots
 ```
 

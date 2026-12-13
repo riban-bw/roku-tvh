@@ -310,7 +310,9 @@ home_icons()
 rec_dot()
 hint_replay()
 hint_keys()
-draw(290, 218, "icon_focus_hd.png")
-draw(540, 405, "icon_focus_fhd.png")
-draw(1280, 720, "splash_hd.png")
-draw(1920, 1080, "splash_fhd.png")
+# The channel icons and splash screens are drawn by hand: only the store
+# poster is made, from the FHD icon.
+store = os.path.join(OUT, "..", "docs", "store")
+os.makedirs(store, exist_ok=True)
+Image.open(os.path.join(OUT, "icon_focus_fhd.png")).convert("RGB").resize((540, 405), Image.LANCZOS) \
+    .save(os.path.join(store, "poster_540x405.jpg"), "JPEG", quality=95)

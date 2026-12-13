@@ -30,7 +30,7 @@ riban Tvheadend Client is a Roku app for [Tvheadend](https://tvheadend.org). Use
 ## Documentation
 
 - [User guide](docs/user-guide.md): using the app, its settings, and setting up the server (Tvheadend, the MPEG-2 converter, DLNA and DVD).
-- [Developer guide](docs/developer.md): building, sideloading, versioning, configuring the home menu, and how the code is laid out.
+- [Developer guide](docs/developer.md): building, sideloading, versioning, publishing, configuring the home menu, and how the code is laid out.
 - [Privacy policy](docs/privacy.md) and [terms of use](docs/terms.md).
 
 ## Gratitude
