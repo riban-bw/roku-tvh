@@ -603,3 +603,23 @@ function azLetter(t as dynamic) as string
     if c >= "a" and c <= "z" then return UCase(c)
     return "#"
 end function
+
+' ---------- Music playing in the background ----------
+' MediaScreen keeps m.global.musicState ("" when nothing is loaded, else
+' the Audio node's state) and acts on m.global.musicCommand ("pause",
+' "resume", "toggle").
+
+function musicActive() as boolean
+    g = m.global
+    if g = invalid or not g.hasField("musicState") then return false
+    return g.musicState = "playing" or g.musicState = "buffering"
+end function
+
+' Play/Pause pauses music that is playing, whichever screen has the keys
+' (a search keyboard, which types a space with it, sees the key first).
+' Call first in a screen's onKeyEvent: true when the key was used.
+function musicPlayKey(key as string) as boolean
+    if key <> "play" or not musicActive() then return false
+    m.global.musicCommand = "pause"
+    return true
+end function

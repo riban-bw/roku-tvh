@@ -279,6 +279,7 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if musicPlayKey(key) then return true
     if key = "back" then
         ' with no server configured, Back falls through and exits the app
         if m.cfg.host.Trim() = "" then return false

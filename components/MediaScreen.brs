@@ -30,6 +30,7 @@ sub init()
     m.audio.observeField("state", "onAudioState")
     m.audio.observeField("position", "onAudioPosition")
     m.audio.observeField("contentIndex", "onAudioIndex")
+    m.global.observeField("musicCommand", "onMusicCommand")
     m.mode = "music"
     m.server = invalid
     m.stack = []        ' folders opened: { id, title, focus }
@@ -691,10 +692,25 @@ sub stopMusic()
     if m.playlist.Count() = 0 then return
     m.audio.control = "stop"
     m.playlist = []
+    shareMusicState()
     m.playingUrl = ""
     m.nowPlaying.visible = false
     refreshRows()
     showHints()
+end sub
+
+' Play/Pause on another screen (see musicPlayKey).
+sub onMusicCommand()
+    if m.playlist.Count() = 0 then return
+    c = m.global.musicCommand
+    st = m.audio.state
+    if c = "pause" and (st = "playing" or st = "buffering") then
+        m.audio.control = "pause"
+    else if c = "resume" and st = "paused" then
+        m.audio.control = "resume"
+    else if c = "toggle" then
+        toggleMusic()
+    end if
 end sub
 
 sub toggleMusic()
@@ -774,6 +790,7 @@ end sub
 
 sub onAudioState()
     st = m.audio.state
+    shareMusicState()
     if st = "finished" and m.gapless and m.segEnd < m.playlist.Count() then
         startStream(m.segEnd, 0)   ' the tracks that did not fit in the last stream
         return
@@ -796,6 +813,7 @@ sub onAudioState()
     else if st = "error" then
         m.npState.text = "Could not play: " + m.audio.errorMsg
     end if
+    shareMusicState()
     showNowPlaying()
     refreshRows()
     showHints()
@@ -1135,11 +1153,20 @@ sub showHints()
     end if
 end sub
 
-' Play/Pause: on a music folder, play all of it; otherwise pause / resume
-' the music, or (with none) the same as OK.
+' What other screens see of the music (see musicPlayKey).
+sub shareMusicState()
+    st = ""
+    if m.playlist.Count() > 0 then st = m.audio.state
+    if m.global.musicState <> st then m.global.musicState = st
+end sub
+
+' Play/Pause: pauses music that is playing; on a music folder, plays all of
+' it; otherwise resumes paused music, or (with none) the same as OK.
 sub playKey()
     it = focusedItem()
-    if m.mode = "music" and m.audio.state <> "playing" and m.audio.state <> "buffering" and it <> invalid and it.kind = "folder" then
+    if musicActive() then
+        m.audio.control = "pause"
+    else if m.mode = "music" and m.audio.state <> "playing" and m.audio.state <> "buffering" and it <> invalid and it.kind = "folder" then
         playFolder(it)
     else if m.mode = "music" and m.playlist.Count() > 0 then
         toggleMusic()

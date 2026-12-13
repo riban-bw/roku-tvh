@@ -10,6 +10,10 @@ sub Main(args as dynamic)
     ' Set when the Roku runs short of memory: screens drop what they have
     ' cached (see watchMemory).
     globalNode.addField("memoryLow", "boolean", true)
+    ' DLNA music playing in the background: MediaScreen keeps musicState
+    ' and acts on musicCommand (see musicPlayKey in common/utils.brs)
+    globalNode.addField("musicState", "string", false)
+    globalNode.addField("musicCommand", "string", true)
 
     screen.CreateScene("MainScene")
     screen.Show()

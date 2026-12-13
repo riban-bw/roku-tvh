@@ -921,6 +921,7 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if musicPlayKey(key) then return true
     if m.inLetters and onAzKey(key) return true
     if m.searchOpen then
         ' keys the keyboard did not use (Left arrives from its left edge)

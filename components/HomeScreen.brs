@@ -164,6 +164,7 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if musicPlayKey(key) then return true
     n = m.items.Count()
     if key = "left" then
         m.index = (m.index + n - 1) mod n

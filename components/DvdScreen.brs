@@ -360,6 +360,7 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press or not m.active then return false
     if dialogOpen() then return false
+    if musicPlayKey(key) then return true
     if key = "back" then
         leave()
         return true

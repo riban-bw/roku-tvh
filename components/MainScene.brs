@@ -302,3 +302,14 @@ end sub
 sub onExitRequest()
     m.global.exitApp = true   ' observed by Main() in source/main.brs
 end sub
+
+' Keys no screen used. Play/Pause with music paused resumes it (screens
+' that use Play for something else see it first).
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    if key = "play" and m.global.musicState = "paused" then
+        m.global.musicCommand = "resume"
+        return true
+    end if
+    return false
+end function
