@@ -2,8 +2,9 @@
 ' as the server serves them; OK opens a folder, plays a video (in the
 ' player) or plays a track here, followed by the rest of the folder. Music
 ' keeps playing after leaving (until other playback starts or * stops it).
-' On the playing track, OK opens the full-screen controls, Left/Right step
-' back/forward within it and Rewind/Fast Fwd go to the previous/next track.
+' While music plays, Rewind/Fast Fwd step back/forward within the track
+' (otherwise they page the list). On the playing track, OK opens the
+' full-screen controls and Left/Right go to the previous/next track.
 ' Instant Replay goes to the playing track from anywhere in Music.
 
 sub init()
@@ -1006,9 +1007,9 @@ function onOverlayKey(key as string) as boolean
     else if key = "play" then
         toggleMusic()
     else if key = "rewind" then
-        skipTrack(-1)
+        stepTrack(-1)
     else if key = "fastforward" then
-        skipTrack(1)
+        stepTrack(1)
     else if key = "replay" then
         stepTrack(-1)
     else if key = "options" then
@@ -1124,7 +1125,7 @@ end function
 
 sub showHints()
     if m.ovOpen then
-        showHint(m.hint, "{left}{right}  choose      OK  select      {play}  pause / resume      {rew}{fwd}  previous / next track      {replay}  back " + m.step.ToStr() + " s      {back}  close")
+        showHint(m.hint, "{left}{right}  choose      OK  select      {play}  pause / resume      {rew}{fwd}  back / forward " + m.step.ToStr() + " s      {back}  close")
         return
     end if
     if m.inAz then
@@ -1145,11 +1146,13 @@ sub showHints()
     if m.mode <> "music" then
         showHint(m.hint, "OK  Open / play      " + az + "{rew}{fwd}  Page      " + back)
     else if focusOnPlaying() then
-        showHint(m.hint, "OK  Controls      {play}  Pause / resume      {left}{right}  Back / forward " + m.step.ToStr() + " s      {rew}{fwd}  Previous / next track      " + back)
+        showHint(m.hint, "OK  Controls      {play}  Pause / resume      {rew}{fwd}  Back / forward " + m.step.ToStr() + " s      {left}{right}  Previous / next track      " + back)
     else if m.playlist.Count() = 0 then
         showHint(m.hint, "OK  Open / play      " + playIt + az + "{rew}{fwd}  Page      " + back)
     else
-        showHint(m.hint, "OK  Open / play      " + playIt + "{replay}  Go to playing track      " + az + "{rew}{fwd}  Page      " + back)
+        rw = "{rew}{fwd}  Page      "
+        if musicActive() then rw = "{rew}{fwd}  Back / forward " + m.step.ToStr() + " s      "
+        showHint(m.hint, "OK  Open / play      " + playIt + "{replay}  Go to playing track      " + az + rw + back)
     end if
 end sub
 
@@ -1200,7 +1203,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return true
     else if key = "left" or key = "right" then
         if onTrack then
-            if key = "left" then stepTrack(-1) else stepTrack(1)
+            if key = "left" then skipTrack(-1) else skipTrack(1)
         else if key = "left" and m.az.visible then
             enterAz()
         end if
@@ -1208,7 +1211,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     else if key = "rewind" or key = "fastforward" then
         dir = 1
         if key = "rewind" then dir = -1
-        if onTrack then skipTrack(dir) else listPage(m.list, dir, 7)
+        if m.mode = "music" and musicActive() then stepTrack(dir) else listPage(m.list, dir, 7)
         return true
     else if key = "up" or key = "down" then
         m.ownJump = listWrapKey(m.list, key)
