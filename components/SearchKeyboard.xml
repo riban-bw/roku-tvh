@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Compact search keyboard: text box above a 6-column key grid.
-     Up/Down wrap between the top and bottom rows. Rewind deletes a letter,
-     Fast Forward types a space. Left/Right at the edges, Back and Options
+     Up/Down wrap between the top and bottom rows. Instant Replay deletes a
+     letter, Play types a space. Left/Right at the edges, Back and Options
      are passed on to the screen. -->
 <component name="SearchKeyboard" extends="Group">
     <interface>

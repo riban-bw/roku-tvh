@@ -36,7 +36,7 @@
         <Label id="message" translation="[90,400]" width="1000" horizAlign="center" wrap="true" font="font:MediumSystemFont" color="0xA8B3BFFF" />
 
         <!-- details of the selected item, and what is playing -->
-        <Group translation="[1170,140]">
+        <Group id="details" translation="[1170,140]">
             <Rectangle width="660" height="830" color="0x18242FFF" />
             <Rectangle id="artPlace" translation="[180,30]" width="300" height="300" color="0x1F2C38FF" />
             <Poster id="artIcon" translation="[270,120]" width="120" height="120" opacity="0.15" />
@@ -56,6 +56,15 @@
                 <Label id="npTime" translation="[30,146]" width="600" horizAlign="right" font="font:SmallestSystemFont" color="0xA8B3BFFF" />
             </Group>
         </Group>
+
+        <!-- live search by title: replaces the details panel while it is on -->
+        <Group id="searchPanel" translation="[1170,140]" visible="false">
+            <Rectangle width="660" height="830" color="0x18242FFF" />
+            <Label translation="[30,24]" width="600" text="Search this folder" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+            <Label translation="[30,72]" width="600" text="Matches titles; results update as you type" font="font:SmallestSystemFont" color="0xA8B3BFFF" />
+            <SearchKeyboard id="searchKb" translation="[63,120]" />
+        </Group>
+        <Timer id="searchTimer" duration="0.4" repeat="false" />
 
         <!-- now playing, full screen (OK on the playing track) -->
         <Group id="overlay" visible="false">

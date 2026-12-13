@@ -1,7 +1,8 @@
 ' Video and Music from a DLNA media server (see DlnaTask). Folders are shown
 ' as the server serves them; OK opens a folder, plays a video (in the
 ' player) or plays a track here, followed by the rest of the folder. Music
-' keeps playing after leaving (until other playback starts or * stops it).
+' keeps playing after leaving (until other playback starts or it is stopped
+' from the * menu, which also searches the folder's titles).
 ' While music plays, Rewind/Fast Fwd step back/forward within the track
 ' (otherwise they page the list). On the playing track, OK opens the
 ' full-screen controls and Left/Right go to the previous/next track.
@@ -38,6 +39,17 @@ sub init()
     m.items = []        ' the current folder's items
     m.total = 0
     m.task = invalid
+    m.details = m.top.findNode("details")
+    m.searchPanel = m.top.findNode("searchPanel")
+    m.searchKb = m.top.findNode("searchKb")
+    m.searchKb.observeField("text", "onSearchTyped")
+    m.searchTimer = m.top.findNode("searchTimer")
+    m.searchTimer.observeField("fire", "onSearchTimer")
+    m.searchOpen = false   ' the keyboard has the keys
+    m.searchText = ""      ' the filter in force
+    m.searchGen = 0
+    m.fullContent = invalid
+    m.allItems = []
     m.sortedHere = false
     initSortTables()
     m.detailTask = invalid
@@ -129,7 +141,9 @@ end function
 sub openFolder()
     top = m.stack.Peek()
     m.pendingFocus = top.focus   ' applied once that far has loaded
+    resetSearch()
     m.items = []
+    m.allItems = m.items   ' the same array, except while searching
     m.total = 0
     m.complete = false
     m.liteFolder = false
@@ -395,7 +409,13 @@ sub onDetail(evt as object)
                     it[f] = full[f]
                 end for
                 it.lite = false
-                if it.row >= 0 and it.row < content.getChildCount() then fillRow(content.getChild(it.row), it)
+                if m.searchText <> "" then
+                    ' the full list (put back when the search ends) and the results
+                    if m.fullContent <> invalid and it.row >= 0 and it.row < m.fullContent.getChildCount() then fillRow(m.fullContent.getChild(it.row), it)
+                    if it.sgen = m.searchGen and it.srow < content.getChildCount() then fillRow(content.getChild(it.srow), it)
+                else if it.row >= 0 and it.row < content.getChildCount() then
+                    fillRow(content.getChild(it.row), it)
+                end if
                 if focused <> invalid and it.si = focused.si then refresh = true
             end if
         end for
@@ -456,12 +476,18 @@ sub showHeading()
     end while
     m.heading.text = names.Join("  " + Chr(8250) + "  ")
     n = m.items.Count()
-    if n = 0 then
+    if n = 0 and m.searchText <> "" then
+        m.count.text = "No titles match " + Chr(34) + m.searchText + Chr(34)
+    else if n = 0 then
         m.count.text = m.server.name
     else
         idx = focusIndex()
         if idx < 0 then idx = 0
-        m.count.text = (idx + 1).ToStr() + " of " + m.total.ToStr() + "   " + Chr(183) + "   " + m.server.name
+        if m.searchText <> "" then
+            m.count.text = (idx + 1).ToStr() + " of " + n.ToStr() + " matching " + Chr(34) + m.searchText + Chr(34)
+        else
+            m.count.text = (idx + 1).ToStr() + " of " + m.total.ToStr() + "   " + Chr(183) + "   " + m.server.name
+        end if
     end if
 end sub
 
@@ -576,7 +602,7 @@ sub selectIndex(idx as integer)
         end for
     end if
     if it.kind = "folder" then
-        m.stack.Peek().focus = idx
+        if m.searchText <> "" then m.stack.Peek().focus = it.row else m.stack.Peek().focus = idx
         m.stack.Push({ id: it.id, title: it.title, focus: 0 })
         openFolder()
     else if it.kind = "video" then
@@ -1415,6 +1441,170 @@ function onAzKey(key as string) as boolean
     return true
 end function
 
+' ---------- Search (titles in this folder) ----------
+' A keyboard in place of the details panel, as in Recordings; the list
+' shows the titles that contain the text. Left goes to the results, Right
+' from them back to the keyboard, Back ends the search.
+
+sub startSearch()
+    if not m.complete then
+        m.count.text = "Wait for the folder to finish loading..."
+        return
+    end if
+    if m.inAz then leaveAz()
+    m.searchOpen = true
+    m.details.visible = false
+    m.searchPanel.visible = true
+    m.searchKb.text = m.searchText
+    m.searchKb.setFocus(true)
+    showHints()
+end sub
+
+sub onSearchTyped()
+    if not m.searchOpen then return
+    m.searchTimer.control = "stop"
+    m.searchTimer.control = "start"   ' wait for a short pause in typing
+end sub
+
+sub onSearchTimer()
+    text = m.searchKb.text.Trim()
+    if text = m.searchText then return
+    applySearch(text)
+end sub
+
+sub applySearch(text as string)
+    if m.searchText = "" then
+        if text = "" then return
+        m.fullContent = m.list.content   ' kept, to put back when the search ends
+        m.fullFocus = m.list.itemFocused
+    end if
+    if text = "" then
+        restoreFull()
+        return
+    end if
+    m.searchText = text
+    m.searchGen = m.searchGen + 1
+    q = LCase(text)
+    matches = []
+    for each it in m.allItems
+        if Instr(1, LCase(it.title), q) > 0 then
+            it.srow = matches.Count()
+            it.sgen = m.searchGen
+            matches.Push(it)
+        end if
+    end for
+    m.items = matches
+    m.rowsBuilt = matches.Count()
+    content = CreateObject("roSGNode", "ContentNode")
+    for each it in matches
+        fillRow(content.createChild("ContentNode"), it)
+    end for
+    m.ownJump = true
+    m.prevFocus = -1
+    m.list.content = content
+    showAz(false, [])   ' no A-Z over the results
+    m.message.text = "No titles match."
+    m.message.visible = matches.Count() = 0
+    onItemFocused()
+end sub
+
+' The whole folder again, on the item the results were on.
+sub restoreFull()
+    cur = focusedItem()
+    m.searchText = ""
+    m.items = m.allItems
+    m.rowsBuilt = m.items.Count()
+    if m.fullContent <> invalid then
+        m.ownJump = true
+        m.prevFocus = -1
+        m.list.content = m.fullContent
+        m.fullContent = invalid
+        idx = m.fullFocus
+        if cur <> invalid and cur.row >= 0 then idx = cur.row
+        if idx > 0 and idx < m.rowsBuilt then
+            m.ownJump = true
+            m.list.jumpToItem = idx
+        end if
+    end if
+    m.message.visible = m.items.Count() = 0
+    azWas = m.az.visible
+    updateAz()   ' (refreshes the rows if the A-Z column comes back)
+    if m.az.visible = azWas then refreshRows()   ' playing badges may have moved on meanwhile
+end sub
+
+' Left from the keyboard: look at the results. The keyboard stays on
+' screen (in place of the details) until the search ends.
+sub endSearchEntry()
+    m.searchTimer.control = "stop"
+    onSearchTimer()
+    m.searchOpen = false
+    if m.searchText = "" then
+        cancelSearch()
+        return
+    end if
+    m.list.setFocus(true)
+    showHints()
+    onItemFocused()
+end sub
+
+' Back (from the keyboard or the results): end the search.
+sub cancelSearch()
+    m.searchTimer.control = "stop"
+    m.searchOpen = false
+    m.searchKb.text = ""
+    m.searchPanel.visible = false
+    m.details.visible = true
+    if m.top.visible then m.list.setFocus(true)
+    if m.searchText <> "" then restoreFull()
+    showHints()
+    onItemFocused()
+end sub
+
+' Leaving the folder: forget the search without putting the list back.
+sub resetSearch()
+    if m.searchTimer = invalid then return
+    m.searchTimer.control = "stop"
+    m.searchOpen = false
+    m.searchText = ""
+    m.fullContent = invalid
+    m.searchKb.text = ""
+    m.searchPanel.visible = false
+    m.details.visible = true
+    if m.top.visible and m.searchKb.hasFocus() then m.list.setFocus(true)
+end sub
+
+' * on the list: a menu.
+sub showMenu()
+    m.menuActions = []
+    labels = []
+    if m.complete then
+        labels.Push("Search titles...")
+        m.menuActions.Push("search")
+    end if
+    if m.searchText <> "" then
+        labels.Push("End search")
+        m.menuActions.Push("endsearch")
+    end if
+    if m.playlist.Count() > 0 then
+        labels.Push("Stop music")
+        m.menuActions.Push("stop")
+    end if
+    if labels.Count() = 0 then return
+    showDialog(m.stack.Peek().title, [], labels, onMenu)
+end sub
+
+sub onMenu(idx as integer)
+    if idx < 0 or idx >= m.menuActions.Count() then return
+    a = m.menuActions[idx]
+    if a = "search" then
+        startSearch()
+    else if a = "endsearch" then
+        cancelSearch()
+    else if a = "stop" then
+        stopMusic()
+    end if
+end sub
+
 ' ---------- Hints and keys ----------
 
 sub showHints()
@@ -1426,8 +1616,13 @@ sub showHints()
         showHint(m.hint, "{up}{down}  Letter      {right}  To the list      OK  Open / play      {back}  To the list")
         return
     end if
-    back = "{back}  Up a folder"
-    if m.stack.Count() <= 1 then back = "{back}  Home"
+    if m.searchOpen then
+        showHint(m.hint, "Matches titles      {left}  Results      {back}  Cancel search      {replay}  Delete      {play}  Space      *  Clear text")
+        return
+    end if
+    back = "*  Menu      {back}  Up a folder"
+    if m.stack.Count() <= 1 then back = "*  Menu      {back}  Home"
+    if m.searchPanel.visible then back = "{right}  Edit search      *  Menu      {back}  End search"
     az = ""
     if m.az.visible then az = "{left}  A-Z      "
     it = focusedItem()
@@ -1476,8 +1671,25 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if m.ovOpen then return onOverlayKey(key)
     if m.inAz and onAzKey(key) return true
+    if m.searchOpen then
+        ' keys the keyboard did not use (Left arrives from its left edge)
+        if key = "back" then
+            cancelSearch()
+        else if key = "left" then
+            endSearchEntry()
+        else if key = "options" then
+            m.searchKb.text = ""
+        end if
+        return true
+    end if
     onTrack = focusOnPlaying()
-    if key = "back" then
+    if key = "back" and m.searchPanel.visible then
+        cancelSearch()
+        return true
+    else if key = "right" and m.searchPanel.visible and not onTrack then
+        startSearch()   ' back to the keyboard
+        return true
+    else if key = "back" then
         if m.stack.Count() > 1 then
             m.stack.Pop()
             openFolder()
@@ -1490,7 +1702,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         playKey()
         return true
     else if key = "options" then
-        stopMusic()
+        showMenu()
         return true
     else if key = "replay" then
         goToPlaying()
