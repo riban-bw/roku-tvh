@@ -45,7 +45,7 @@ If the file cannot be read, the app falls back to the standard tiles in a four-c
 
 Rokus have little memory (a Roku Express can have well under 200 KB free for the app's data). `source/main.brs` enables Roku's memory warning (`roAppMemoryMonitor`) and low device memory (`roDeviceInfo`) events, logs the app's memory limit and use to the debug console, and sets `m.global.memoryLow` when memory runs short. Screens that cache data observe it: the TV guide then drops cached programmes for channels not on screen.
 
-Large DLNA collections are fetched in pages rather than all at once for the same reason, and sorted by the server.
+Large DLNA folders are fetched as titles only (a `Browse` with a `dc:title` filter, in pages of 2000), and full details are fetched 100 at a time for the rows around the focus, so the whole collection's details are never held at once.
 
 ## Layout
 

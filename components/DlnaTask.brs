@@ -13,9 +13,11 @@ sub runTask()
     else if a = "probe" then
         res = probeServer(req.location)
     else if a = "browse" then
-        res = browse(req.control, req.id, req.start, req.count)
+        lite = (req.lite <> invalid and req.lite = true)
+        res = browse(req.control, req.id, req.start, req.count, lite)
         res.id = req.id
         res.start = req.start
+        res.lite = lite
     else if a = "gather" then
         res = gatherTracks(req.control, req.id)
         res.id = req.id
@@ -241,15 +243,20 @@ end function
 ' { ok, items, total }: items are { kind ("folder", "video", "audio",
 ' "image", "other"), id, title, count, url, mime, duration, size, artist,
 ' album, art, date, track, resolution }.
-function browse(control as string, id as string, start as integer, count as integer) as object
-    return soapBrowse(control, id, "BrowseDirectChildren", start, count)
+' lite: ask only for the titles (and kinds), which is several times quicker
+' for a large folder (7000 tracks: about 2 s instead of 17 s on MiniDLNA);
+' the rest is fetched later for the rows being looked at.
+function browse(control as string, id as string, start as integer, count as integer, lite = false as boolean) as object
+    filter = "*"
+    if lite then filter = "dc:title,@childCount"
+    return soapBrowse(control, id, "BrowseDirectChildren", start, count, filter)
 end function
 
-function soapBrowse(control as string, id as string, flag as string, start as integer, count as integer) as object
+function soapBrowse(control as string, id as string, flag as string, start as integer, count as integer, filter = "*" as string) as object
     body = "<?xml version=" + q("1.0") + " encoding=" + q("utf-8") + "?>"
     body = body + "<s:Envelope xmlns:s=" + q("http://schemas.xmlsoap.org/soap/envelope/") + " s:encodingStyle=" + q("http://schemas.xmlsoap.org/soap/encoding/") + ">"
     body = body + "<s:Body><u:Browse xmlns:u=" + q("urn:schemas-upnp-org:service:ContentDirectory:1") + ">"
-    body = body + "<ObjectID>" + xmlEscape(id) + "</ObjectID><BrowseFlag>" + flag + "</BrowseFlag><Filter>*</Filter>"
+    body = body + "<ObjectID>" + xmlEscape(id) + "</ObjectID><BrowseFlag>" + flag + "</BrowseFlag><Filter>" + xmlEscape(filter) + "</Filter>"
     body = body + "<StartingIndex>" + start.ToStr() + "</StartingIndex><RequestedCount>" + count.ToStr() + "</RequestedCount>"
     body = body + "<SortCriteria>+dc:title</SortCriteria></u:Browse></s:Body></s:Envelope>"
     r = httpPost(control, body, ["SOAPAction:" + q("urn:schemas-upnp-org:service:ContentDirectory:1#Browse"), "Content-Type:text/xml; charset=" + q("utf-8")])

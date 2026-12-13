@@ -38,6 +38,11 @@ sub init()
     m.items = []        ' the current folder's items
     m.total = 0
     m.task = invalid
+    m.detailTask = invalid
+    m.liteFolder = false
+    m.rowsBuilt = 0
+    m.selectWant = -1
+    m.detailFailed = {}
     m.playlist = []     ' tracks playing: items
     m.playOrder = []    ' the same tracks in the folder's order (m.playlist may be shuffled)
     m.playFolder = []   ' the folder stack they were played from
@@ -112,12 +117,24 @@ function activate(params as dynamic) as dynamic
 end function
 
 ' ---------- Loading a folder (in pages, so long ones show at once) ----------
+' The first page (100) comes with full details and shows at once. A large
+' folder (over 600, e.g. All Music) then comes as titles only, in big pages,
+' which is much quicker; the details of the rows around the focus are
+' fetched as they are looked at (see requestDetail). The rest of the rows
+' are added in one go when the folder has loaded (or after a few seconds,
+' for a slow server), so the list stays quick to move around meanwhile.
 
 sub openFolder()
     top = m.stack.Peek()
     m.pendingFocus = top.focus   ' applied once that far has loaded
     m.items = []
     m.total = 0
+    m.complete = false
+    m.liteFolder = false
+    m.bySi = {}        ' server index (as a string) -> item
+    m.rowsBuilt = 0    ' items with a row in the list (m.items[0 .. rowsBuilt-1])
+    m.loadClock = CreateObject("roTimespan")
+    cancelDetail()
     m.prevFocus = -1
     m.followSkip = false
     if m.inAz then leaveAz()
@@ -135,8 +152,15 @@ sub loadPage(start as integer)
     m.task = CreateObject("roSGNode", "DlnaTask")
     m.task.observeField("response", "onPage")
     count = 100
-    if start > 0 then count = 500
-    m.task.request = { action: "browse", control: m.server.control, id: m.stack.Peek().id, start: start, count: count }
+    lite = false
+    if start > 0 then
+        count = 500
+        if m.liteFolder then
+            count = 2000
+            lite = true
+        end if
+    end if
+    m.task.request = { action: "browse", control: m.server.control, id: m.stack.Peek().id, start: start, count: count, lite: lite }
     m.task.control = "RUN"
 end sub
 
@@ -164,20 +188,35 @@ sub onPage(evt as object)
         return
     end if
     m.total = res.total
-    content = m.list.content
-    first = m.items.Count() = 0
-    for each it in res.items
+    if res.start = 0 and m.total > 600 then m.liteFolder = true
+    for k = 0 to res.items.Count() - 1
+        it = res.items[k]
         if it.kind <> "image" and it.kind <> "other" then
+            it.si = res.start + k
+            it.lite = res.lite
+            it.row = -1
             m.items.Push(it)
-            c = content.createChild("ContentNode")
-            fillRow(c, it)
+            m.bySi[it.si.ToStr()] = it
         end if
     end for
     got = res.start + res.items.Count()
+    m.complete = res.items.Count() = 0 or got >= m.total
+    first = res.start = 0
+    if first or m.complete or m.loadClock.TotalMilliseconds() > 3000 then addRows()
     if first then
-        m.message.visible = m.items.Count() = 0 and got >= m.total
+        m.message.visible = m.items.Count() = 0 and m.complete
         if m.message.visible then m.message.text = "Nothing here."
         onItemFocused()
+    end if
+    if m.complete then
+        if m.items.Count() = 0 then
+            m.message.text = "Nothing here."
+            m.message.visible = true
+        end if
+        updateAz()
+        requestDetail()
+    else if first then
+        updateAz()
     end if
     if m.pendingUrl <> "" then
         i = listIndexOfUrl(m.pendingUrl)
@@ -186,14 +225,104 @@ sub onPage(evt as object)
             m.pendingFocus = i
         end if
     end if
-    if m.pendingFocus > 0 and m.pendingFocus < m.items.Count() then
+    if m.pendingFocus > 0 and m.pendingFocus < m.rowsBuilt then
         m.ownJump = true
         m.list.jumpToItem = m.pendingFocus
         m.pendingFocus = -1
     end if
-    updateAz()
     showHeading()
-    if res.items.Count() > 0 and got < m.total then loadPage(got)
+    if not m.complete then loadPage(got)
+end sub
+
+' Rows for the items that have none yet.
+sub addRows()
+    content = m.list.content
+    for i = m.rowsBuilt to m.items.Count() - 1
+        it = m.items[i]
+        it.row = i
+        fillRow(content.createChild("ContentNode"), it)
+    end for
+    m.rowsBuilt = m.items.Count()
+end sub
+
+' ---------- Details of a large folder, fetched as they are looked at ----------
+
+sub cancelDetail()
+    if m.detailTask <> invalid then m.detailTask.unobserveField("response")
+    m.detailTask = invalid
+    m.detailFailed = {}
+    m.selectWant = -1   ' a row chosen before its details had arrived
+end sub
+
+' Fetch the details (100 at a time, by server position) for: a chosen row
+' (with, for a track, the 200 that would play after it), else the rows
+' on and around the focus.
+sub requestDetail()
+    if not m.liteFolder or m.detailTask <> invalid then return
+    n = m.rowsBuilt
+    if m.selectWant >= 0 and m.selectWant < m.items.Count() then
+        last = m.selectWant
+        if m.items[m.selectWant].kind = "audio" then last = m.selectWant + 199
+        if fetchDetailFor(m.selectWant, last, m.items.Count()) then return
+        i = m.selectWant
+        m.selectWant = -1
+        showHeading()
+        selectIndex(i)
+        return
+    end if
+    i = focusIndex()
+    if i < 0 then i = 0
+    fetchDetailFor(i - 7, i + 14, n)
+end sub
+
+' Starts fetching the block holding the first row in first..last (of the
+' first n) without details. False when they all have them.
+function fetchDetailFor(first as integer, last as integer, n as integer) as boolean
+    if first < 0 then first = 0
+    if last > n - 1 then last = n - 1
+    for j = first to last
+        it = m.items[j]
+        if it.lite then
+            block = Int(it.si / 100) * 100
+            if not m.detailFailed.DoesExist(block.ToStr()) then
+                m.detailTask = CreateObject("roSGNode", "DlnaTask")
+                m.detailTask.observeField("response", "onDetail")
+                m.detailTask.request = { action: "browse", control: m.server.control, id: m.stack.Peek().id, start: block, count: 100, lite: false }
+                m.detailTask.control = "RUN"
+                return true
+            end if
+        end if
+    end for
+    return false
+end function
+
+sub onDetail(evt as object)
+    if m.detailTask = invalid or not m.detailTask.isSameNode(evt.getRoSGNode()) then return
+    res = m.detailTask.response
+    m.detailTask = invalid
+    if res = invalid or res.id <> m.stack.Peek().id then return
+    if not res.ok then
+        m.detailFailed[res.start.ToStr()] = true
+    else
+        content = m.list.content
+        focused = focusedItem()
+        refresh = false
+        for k = 0 to res.items.Count() - 1
+            full = res.items[k]
+            it = m.bySi[(res.start + k).ToStr()]
+            ' the same item at that position (the folder may have changed)
+            if it <> invalid and it.lite and it.id = full.id then
+                for each f in ["url", "mime", "duration", "secs", "size", "artist", "album", "art", "date", "track", "resolution", "count", "parent"]
+                    it[f] = full[f]
+                end for
+                it.lite = false
+                if it.row >= 0 and it.row < content.getChildCount() then fillRow(content.getChild(it.row), it)
+                if focused <> invalid and it.si = focused.si then refresh = true
+            end if
+        end for
+        if refresh then showDetails()
+    end if
+    requestDetail()
 end sub
 
 sub fillRow(c as object, it as object)
@@ -290,7 +419,7 @@ sub onItemFocused()
     m.ownJump = false
     if not own and m.mode = "music" and prev <> invalid and prev >= 0 and prev < m.items.Count() and Abs(idx - prev) >= 2 then
         d = Abs(idx - prev)
-        n = m.items.Count()
+        n = m.rowsBuilt
         pageJump = d = 7 or (d < 7 and (idx = 0 or idx = n - 1))
         if isPlaying(m.items[prev]) or (musicActive() and pageJump) then
             m.ownJump = true
@@ -303,6 +432,11 @@ sub onItemFocused()
     m.az.index = focusIndex()
     showHeading()
     showHints()
+    showDetails()
+    requestDetail()
+end sub
+
+sub showDetails()
     it = focusedItem()
     if it = invalid then
         clearDetails()
@@ -341,16 +475,35 @@ end sub
 ' ---------- Opening and playing ----------
 
 sub onItemSelected()
-    it = focusedItem()
-    if it = invalid then return
+    selectIndex(focusIndex())
+end sub
+
+' OK on row idx. In a large folder, a video or track waits for its details
+' (and a track for those of the tracks that would follow it).
+sub selectIndex(idx as integer)
+    if idx < 0 or idx >= m.items.Count() then return
+    it = m.items[idx]
+    if m.liteFolder and it.kind <> "folder" and not (it.kind = "audio" and isPlaying(it)) then
+        last = idx
+        if it.kind = "audio" then last = idx + 199
+        if last > m.items.Count() - 1 then last = m.items.Count() - 1
+        for j = idx to last
+            if m.items[j].lite then
+                m.selectWant = idx
+                m.count.text = "Loading " + it.title + "..."
+                requestDetail()
+                return
+            end if
+        end for
+    end if
     if it.kind = "folder" then
-        m.stack.Peek().focus = focusIndex()
+        m.stack.Peek().focus = idx
         m.stack.Push({ id: it.id, title: it.title, focus: 0 })
         openFolder()
     else if it.kind = "video" then
         playVideo(it)
     else if it.kind = "audio" then
-        if isPlaying(it) then openOverlay() else playTracks(focusIndex())
+        if isPlaying(it) then openOverlay() else playTracks(idx)
     end if
 end sub
 
@@ -408,11 +561,18 @@ end function
 
 ' ---------- Music ----------
 
-' Play the folder's tracks from the one at list index idx.
+' Play the folder's tracks from the one at list index idx. (In a large
+' folder: that one and the 199 after it.)
 sub playTracks(idx as integer)
     items = []
     startAt = 0
-    for i = 0 to m.items.Count() - 1
+    first = 0
+    last = m.items.Count() - 1
+    if m.liteFolder then
+        first = idx
+        if idx + 199 < last then last = idx + 199
+    end if
+    for i = first to last
         it = m.items[i]
         if it.kind = "audio" and it.url <> "" then
             if i = idx then startAt = items.Count()

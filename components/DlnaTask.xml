@@ -2,7 +2,8 @@
 <!-- Background task for a DLNA (UPnP AV) media server.
      request:  { action: "discover" }
                { action: "probe", location: description URL or host:port }
-               { action: "browse", control: ContentDirectory control URL, id, start, count }
+               { action: "browse", control: ContentDirectory control URL, id, start, count, lite }
+                 (lite: titles and kinds only)
                { action: "gather", control, id, title }: the audio tracks in a folder and its sub-folders
      response: { ok: bool, error: string, ...action specific } -->
 <component name="DlnaTask" extends="Task">
