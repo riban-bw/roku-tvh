@@ -502,7 +502,11 @@ end sub
 ' (an unfocused list only reports its new row once it has focus again).
 function focusIndex() as integer
     if m.inAz and m.azIdx >= 0 then return m.azIdx
-    return m.list.itemFocused
+    i = m.list.itemFocused
+    ' just after the content changed (search results, or the whole folder
+    ' again) the list can still report a row from the old content
+    if i >= m.items.Count() then i = 0
+    return i
 end function
 
 function focusedItem() as dynamic
@@ -1567,10 +1571,14 @@ sub applySearch(text as string)
     m.ownJump = true
     m.prevFocus = -1
     m.list.content = content
+    ' the list keeps its old row number (e.g. 2031 of the full folder) until
+    ' it is moved: start the results on the first
+    if matches.Count() > 0 then m.list.jumpToItem = 0
     showAz(false, [])   ' no A-Z over the results
     m.message.text = "No titles match."
     m.message.visible = matches.Count() = 0
     onItemFocused()
+    m.prevFocus = -1   ' the list catching up on row 0 is not a page key
 end sub
 
 ' The whole folder again, on the item the results were on.
