@@ -38,6 +38,8 @@ sub init()
     m.items = []        ' the current folder's items
     m.total = 0
     m.task = invalid
+    m.sortedHere = false
+    initSortTables()
     m.detailTask = invalid
     m.liteFolder = false
     m.rowsBuilt = 0
@@ -131,6 +133,7 @@ sub openFolder()
     m.total = 0
     m.complete = false
     m.liteFolder = false
+    m.sortedHere = false
     m.bySi = {}        ' server index (as a string) -> item
     m.rowsBuilt = 0    ' items with a row in the list (m.items[0 .. rowsBuilt-1])
     m.loadClock = CreateObject("roTimespan")
@@ -202,6 +205,26 @@ sub onPage(evt as object)
     got = res.start + res.items.Count()
     m.complete = res.items.Count() = 0 or got >= m.total
     first = res.start = 0
+    if m.complete and inTitleOrder() then
+        ' sorted here: the rows already shown are made again in the new order,
+        ' on the same item
+        keep = invalid
+        if m.rowsBuilt > 0 and focusIndex() > 0 then keep = focusedItem()
+        sortItems()
+        if m.rowsBuilt > 0 then
+            m.list.content = CreateObject("roSGNode", "ContentNode")
+            m.rowsBuilt = 0
+            addRows()
+            if keep <> invalid and m.pendingFocus <= 0 then
+                for i = 0 to m.items.Count() - 1
+                    if m.items[i].si = keep.si then
+                        m.pendingFocus = i
+                        exit for
+                    end if
+                end for
+            end if
+        end if
+    end if
     if first or m.complete or m.loadClock.TotalMilliseconds() > 3000 then addRows()
     if first then
         m.message.visible = m.items.Count() = 0 and m.complete
@@ -218,20 +241,76 @@ sub onPage(evt as object)
     else if first then
         updateAz()
     end if
-    if m.pendingUrl <> "" then
+    if m.pendingUrl <> "" and m.complete then
         i = listIndexOfUrl(m.pendingUrl)
         if i >= 0 then
             m.pendingUrl = ""
             m.pendingFocus = i
         end if
     end if
-    if m.pendingFocus > 0 and m.pendingFocus < m.rowsBuilt then
+    if m.complete and m.pendingFocus > 0 and m.pendingFocus < m.rowsBuilt then
         m.ownJump = true
         m.list.jumpToItem = m.pendingFocus
         m.pendingFocus = -1
     end if
     showHeading()
     if not m.complete then loadPage(got)
+end sub
+
+' A folder the server lists by title, sorted again here: leading
+' punctuation (quotes, brackets...) is ignored, so "Godfather..." sorts
+' under G, and titles that do not then start with a letter (digits,
+' symbols such as x or /) come first, under # in the A-Z column. The server
+' sorts on the raw text, putting punctuation first and some symbols last.
+sub sortItems()
+    for each it in m.items
+        it.sk = sortKey(it.title)
+    end for
+    m.items.SortBy("sk")
+    for i = 0 to m.items.Count() - 1
+        m.items[i].row = -1
+    end for
+    m.sortedHere = true
+end sub
+
+' "1" + the title from its first letter or digit, lower case, for one that
+' then starts with a letter (an accented one counts as its plain letter);
+' "0" + it for any other.
+function sortKey(title as string) as string
+    s = LCase(title.Trim())
+    n = Len(s)
+    i = 1
+    while i <= n
+        c = Mid(s, i, 1)
+        a = Asc(c)
+        if (c >= "a" and c <= "z") or (c >= "0" and c <= "9") then exit while
+        if a >= 192 and a <= 255 and a <> 215 and a <> 247 then exit while   ' accented letters
+        if a >= 128 and not m.sortPunct.DoesExist(a.ToStr()) then exit while   ' other letters and symbols
+        i = i + 1   ' punctuation, space, quotes, brackets
+    end while
+    if i > n then return "0" + s
+    rest = Mid(s, i)
+    c = Left(rest, 1)
+    base = m.sortFold[Asc(c).ToStr()]
+    if base <> invalid then return "1" + base + Mid(rest, 2)
+    if c >= "a" and c <= "z" then return "1" + rest
+    return "0" + rest
+end function
+
+sub initSortTables()
+    ' punctuation beyond ASCII skipped at the start of a title
+    m.sortPunct = {}
+    for each a in [160, 161, 168, 171, 180, 187, 191, 8211, 8212, 8216, 8217, 8218, 8219, 8220, 8221, 8222, 8223, 8230, 8249, 8250]
+        m.sortPunct[a.ToStr()] = true
+    end for
+    ' accented (lower case) Latin letters and their plain letter
+    m.sortFold = {}
+    groups = { a: [224, 225, 226, 227, 228, 229, 230], c: [231], e: [232, 233, 234, 235], i: [236, 237, 238, 239], n: [241], o: [242, 243, 244, 245, 246, 248], u: [249, 250, 251, 252], y: [253, 255], s: [223] }
+    for each letter in groups
+        for each a in groups[letter]
+            m.sortFold[a.ToStr()] = letter
+        end for
+    end for
 end sub
 
 ' Rows for the items that have none yet.
@@ -1210,6 +1289,13 @@ end function
 sub updateAz()
     n = m.items.Count()
     keys = []
+    if m.sortedHere then
+        for each it in m.items
+            if Left(it.sk, 1) = "1" then keys.Push(UCase(Mid(it.sk, 2, 1))) else keys.Push("#")
+        end for
+        showAz(n > 14, keys)
+        return
+    end if
     outI = 0   ' rows out of A-Z order, ignoring case
     outC = 0   ' the same, comparing case (MiniDLNA puts "ABC" before "Abc")
     prevI = ""
@@ -1236,7 +1322,32 @@ sub updateAz()
     end for
     out = outI
     if outC < out then out = outC
-    show = n > 14 and out <= n / 50
+    showAz(n > 14 and out <= n / 50, keys)
+end sub
+
+' Whether the server lists the folder in title order (allowing a few out
+' of place, e.g. MiniDLNA puts punctuation first and some symbols last).
+function inTitleOrder() as boolean
+    n = m.items.Count()
+    if n < 2 then return false
+    outI = 0
+    outC = 0
+    prevI = ""
+    prevC = ""
+    for each it in m.items
+        raw = it.title.Trim()
+        t = LCase(raw)
+        if t < prevI then outI = outI + 1
+        if raw < prevC then outC = outC + 1
+        prevI = t
+        prevC = raw
+    end for
+    out = outI
+    if outC < out then out = outC
+    return out <= n / 50
+end function
+
+sub showAz(show as boolean, keys as object)
     if show <> m.az.visible then
         m.az.visible = show
         if show then
