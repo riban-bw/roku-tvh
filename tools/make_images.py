@@ -121,6 +121,12 @@ def ctl_icons(size=56):
     tri(d, 12 * u, 15 * u, 11.5 * u, 2 * u)
     save(im, "shuffle")
 
+    # search: a magnifying glass
+    im, d = new()
+    d.ellipse([2.5 * u, 2.5 * u, 10.5 * u, 10.5 * u], outline=W, width=int(1.6 * u))
+    d.line([(9.2 * u, 9.2 * u), (13.5 * u, 13.5 * u)], fill=W, width=int(2.2 * u))
+    save(im, "search")
+
 os.makedirs(OUT, exist_ok=True)
 spinner(48, "spinner.png")
 def home_icons(size=200):

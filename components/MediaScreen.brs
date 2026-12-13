@@ -1292,6 +1292,7 @@ sub openOverlay()
         { id: "fwd", icon: "ffwd", label: "Forward " + m.step.ToStr() + " s" }
         { id: "next", icon: "stepfwd", label: "Next track" }
         { id: "shuffle", icon: "shuffle", label: "Shuffle" }
+        { id: "search", icon: "search", label: "Search titles" }
         { id: "stop", icon: "stop", label: "Stop" }
     ]
     m.ovButtons.removeChildrenIndex(m.ovButtons.getChildCount(), 0)
@@ -1354,6 +1355,17 @@ sub updateOverlayButtons()
                 m.ovIcon[i].opacity = 0.4
             end if
         end if
+        if d.id = "search" then
+            ' (* cannot open the menu with Search while music is loaded: the
+            ' Roku shows its own options instead)
+            if canSearch() then
+                d.label = "Search titles in " + m.stack.Peek().title
+                m.ovIcon[i].opacity = 1
+            else
+                d.label = "Search: wait for the folder to finish loading"
+                m.ovIcon[i].opacity = 0.4
+            end if
+        end if
         if i = m.ovIdx then m.ovBg[i].color = "0x2E9BFFFF" else m.ovBg[i].color = "0xFFFFFF26"
     end for
     m.ovLabel.text = m.ovDefs[m.ovIdx].label
@@ -1382,6 +1394,12 @@ function onOverlayKey(key as string) as boolean
             skipTrack(1)
         else if id = "shuffle" then
             toggleShuffle()
+        else if id = "search" then
+            if canSearch() then
+                closeOverlay()
+                startSearch()
+                return true
+            end if
         else if id = "stop" then
             stopMusic()
             return true
@@ -1540,8 +1558,12 @@ end function
 ' shows the titles that contain the text. Left goes to the results, Right
 ' from them back to the keyboard, Back ends the search.
 
+function canSearch() as boolean
+    return m.complete and m.rowsBuilt >= m.items.Count() and m.allItems.Count() > 0
+end function
+
 sub startSearch()
-    if not m.complete or m.rowsBuilt < m.items.Count() then
+    if not canSearch() then
         m.count.text = "Wait for the folder to finish loading..."
         return
     end if
