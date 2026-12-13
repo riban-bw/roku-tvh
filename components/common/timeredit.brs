@@ -227,7 +227,7 @@ sub onTimerEditResponse()
     res = m.timerTask.response
     m.timerTask = invalid
     if not res.ok then
-        showDialog("Could not update the timer", [res.error], ["Back to timer", "Close"], onTimerErrorChoice)
+        showDialog("Could not update the timer", [res.error], ["Back to timer"], onTimerErrorChoice)
         return
     end if
     m.editDirty = false

@@ -183,7 +183,7 @@ end sub
 ' ---------- DLNA media server: pick one found on the network ----------
 
 sub findDlnaServers()
-    showDialog("DLNA media server", ["Looking for media servers on your network..."], ["Cancel"], onDlnaSearchCancel, 0)
+    showDialog("DLNA media server", ["Looking for media servers on your network..."], [], onDlnaSearchCancel, 0)
     m.dlnaTask = CreateObject("roSGNode", "DlnaTask")
     m.dlnaTask.observeField("response", "onDlnaServers")
     m.dlnaTask.request = { action: "discover" }

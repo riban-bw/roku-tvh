@@ -867,7 +867,7 @@ sub runAction(action as string, node as dynamic)
         node.resumePos = 0
         onItemFocused()
     else if action = "mediainfo" then
-        showDialog("Media info  -  " + node.rec.title, mediaInfoLines(node.rec), ["Back"], onMediaInfoClosed)
+        showDialog("Media info  -  " + node.rec.title, mediaInfoLines(node.rec), [], onMediaInfoClosed)
     end if
 end sub
 

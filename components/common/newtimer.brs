@@ -47,7 +47,6 @@ sub showNewTimerForm(sel as integer)
         "End: " + endText
         "Title: " + title
         "Create timer"
-        "Cancel"
     ]
     lines = ["Records " + formatLength(m.nt.finish - m.nt.start) + " from " + ch.name + ".", "Padding and priority can be changed afterwards with Edit timer."]
     showDialog("New timer", lines, labels, onNewTimerForm, sel)
@@ -70,7 +69,7 @@ sub onNewTimerForm(idx as integer)
     else if idx = 4 then
         createNewTimer()
     end if
-    ' Cancel (5) or Back (-1): nothing to do
+    ' Back (-1): nothing to do
 end sub
 
 sub onNtChannel(idx as integer)
@@ -120,7 +119,7 @@ sub onNewTimerResponse()
     res = m.ntTask.response
     m.ntTask = invalid
     if not res.ok then
-        showDialog("Could not create the timer", [res.error], ["Back to timer", "Close"], onNtErrorChoice)
+        showDialog("Could not create the timer", [res.error], ["Back to timer"], onNtErrorChoice)
         return
     end if
     timerEditFinished(true)

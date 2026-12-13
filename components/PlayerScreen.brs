@@ -1024,7 +1024,7 @@ end sub
 
 sub showInfo()
     m.resumeAfterInfo = false   ' info is shown over the playing video
-    showDialog(m.rec.title, buildInfoLines(m.rec, Int(m.position)), ["Close"], onInfoClosed)
+    showDialog(m.rec.title, buildInfoLines(m.rec, Int(m.position)), [], onInfoClosed)
 end sub
 
 ' File details from tvheadend plus what the Roku reports about the stream.
@@ -1074,12 +1074,10 @@ sub showAudio()
         lines.Push("This video plays direct from the server, so surround or stereo follows the Roku's own Settings > Audio.")
     end if
     if labels.Count() = 0 then
-        showDialog("Audio", lines, ["Back"], onAudioClosed)
+        showDialog("Audio", lines, [], onAudioClosed)
         return
     end if
     m.resumeAfterInfo = false
-    labels.Push("Back")
-    m.audioOpts.Push({ kind: "back" })
     showDialog("Audio", lines, labels, onAudioChosen, 0)
 end sub
 
@@ -1191,7 +1189,7 @@ sub showMediaInfo()
             lines.Push(l)
         end for
     end if
-    showDialog("Media info  -  " + m.rec.title, lines, ["Back"], onMediaInfoClosed)
+    showDialog("Media info  -  " + m.rec.title, lines, [], onMediaInfoClosed)
 end sub
 
 ' Roku's codec ids as the names people know.
