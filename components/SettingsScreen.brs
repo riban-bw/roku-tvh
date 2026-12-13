@@ -1,16 +1,19 @@
 sub init()
     m.list = m.top.findNode("list")
     m.list.observeField("itemSelected", "onItemSelected")
+    m.list.observeField("itemFocused", "showDescription")
+    m.desc = m.top.findNode("desc")
+    showHint(m.top.findNode("hint"), "OK  Change      Changes are saved immediately      {back}  Home")
     m.fields = [
-        { id: "host", label: "Server address", hint: "Host name or IP, e.g. 192.168.1.10 - or a full URL such as https://tvh.example.com/tvheadend", secret: false }
+        { id: "host", label: "Server address", hint: "The address of your tvheadend server: host name or IP, e.g. 192.168.1.10 - or a full URL such as https://tvh.example.com/tvheadend", secret: false }
         { id: "port", label: "Port", hint: "HTTP port of the tvheadend web interface (default 9981). Ignored if the address is a full URL.", secret: false }
         { id: "user", label: "Username", hint: "Leave empty for no login.", secret: false }
-        { id: "pass", label: "Password", hint: "", secret: true }
+        { id: "pass", label: "Password", hint: "The tvheadend password for the username above.", secret: true }
         { id: "skipBack", label: "Replay step back (seconds)", hint: "Used by Instant Replay during playback.", secret: false }
         { id: "skipFwd", label: "Step (seconds)", hint: "Used by Right (forward) and Left (back) during playback.", secret: false }
         { id: "liveProfile", label: "Live TV stream profile", hint: "Name of a tvheadend stream profile, e.g. one that transcodes to H.264 + AAC. Leave empty for the server default.", secret: false }
         { id: "sortIgnore", label: "Ignore when sorting by title", hint: "Leading words skipped by the Title A-Z / Z-A sort, separated by commas, e.g. The, A, An. Leave empty to sort on the full title.", secret: false }
-        { id: "resumeShared", label: "Resume points", hint: "", secret: false }
+        { id: "resumeShared", label: "Resume points", hint: "Where the point to resume a recording from is kept: on the tvheadend server, shared by every Roku (and Kodi), or on this Roku only.", secret: false }
         { id: "tmdbKey", label: "TMDB API key (recording pictures)", hint: "A free API key (v3) from themoviedb.org: Settings > API in your account there. Pictures are looked up by title for recordings that tvheadend has none for. Leave empty to turn this off. This product uses the TMDB API but is not endorsed or certified by TMDB.", secret: false }
         { id: "diskWarn", label: "Low disk warning", hint: "The disk bar under Recordings and Timers turns red when free space falls below this, e.g. 50GB, 500MB, 1TB or 10% (of the disk). off = never.", secret: false }
         { id: "dlnaServer", label: "DLNA media server (Video, Music)", hint: "The address of a DLNA / UPnP media server, e.g. 192.168.1.245:8200 or its description URL. Leave empty to turn Video and Music off.", secret: false }
@@ -52,12 +55,20 @@ sub buildList()
             if f.id = "tmdbKey" and v <> "" then v = Left(v, 6) + "..."
             if v = "" and f.id = "tmdbKey" then v = "(off)"
             if v = "" then v = "(not set)"
-            c.title = f.label + ":   " + v
+            c.title = f.label
+            c.addFields({ value: v })
         end if
     end for
     focused = m.list.itemFocused
     m.list.content = root
     if focused > 0 then m.list.jumpToItem = focused
+    showDescription()
+end sub
+
+sub showDescription()
+    i = m.list.itemFocused
+    if i < 0 or i >= m.fields.Count() then i = 0
+    m.desc.text = m.fields[i].hint
 end sub
 
 sub onItemSelected()

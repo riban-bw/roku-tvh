@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings table row: the setting's name, and its value in a second
+     column. Content node fields: title, value. -->
+<component name="SettingItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="onContentChange" />
+        <field id="focusPercent" type="float" onChange="onFocusChange" />
+        <field id="listHasFocus" type="boolean" value="true" onChange="onFocusChange" />
+        <field id="width" type="float" />
+        <field id="height" type="float" />
+    </interface>
+    <script type="text/brightscript"><![CDATA[
+        sub init()
+            m.bg = m.top.findNode("bg")
+            m.accent = m.top.findNode("accent")
+            m.name = m.top.findNode("name")
+            m.value = m.top.findNode("value")
+        end sub
+
+        sub onContentChange()
+            c = m.top.itemContent
+            if c = invalid then return
+            m.name.text = c.title
+            m.value.text = c.value
+        end sub
+
+        sub onFocusChange()
+            f = m.top.focusPercent
+            if not m.top.listHasFocus then f = f * 0.35
+            m.bg.opacity = f
+            m.accent.opacity = f
+        end sub
+    ]]></script>
+    <children>
+        <Rectangle id="bg" width="1740" height="60" color="0x23384DFF" opacity="0" />
+        <Rectangle id="accent" width="8" height="60" color="0x2E9BFFFF" opacity="0" />
+        <Label id="name" translation="[30,0]" width="640" height="60" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+        <Label id="value" translation="[700,0]" width="1010" height="60" vertAlign="center" font="font:SmallSystemFont" color="0xD8DEE4FF" />
+    </children>
+</component>

@@ -9,10 +9,26 @@
     <script type="text/brightscript" uri="pkg:/components/SettingsScreen.brs" />
     <children>
         <Rectangle width="1920" height="1080" color="0x101820FF" />
-        <Label translation="[90,50]" text="Settings" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
-        <Label translation="[90,120]" width="1500" wrap="true" font="font:SmallSystemFont" color="0xA8B3BFFF"
-            text="Enter the address of your tvheadend server. Leave username empty if your server does not require a login. Changes are saved immediately. Back returns to the home menu." />
-        <LabelList id="list" translation="[90,220]" itemSize="[1200,72]" itemSpacing="[0,8]" numRows="10"
-            color="0xD8DEE4FF" focusedColor="0x101820FF" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" />
+        <Label id="header" translation="[90,50]" width="1740" text="Settings" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+
+        <!-- the table: setting and value columns -->
+        <Label translation="[120,136]" width="640" text="Setting" font="font:SmallestBoldSystemFont" color="0x7F8C99FF" />
+        <Label translation="[790,136]" width="1000" text="Value" font="font:SmallestBoldSystemFont" color="0x7F8C99FF" />
+        <Rectangle translation="[90,172]" width="1740" height="2" color="0x2A3642FF" />
+        <MarkupList id="list"
+            translation="[90,186]"
+            itemComponentName="SettingItem"
+            itemSize="[1740,60]"
+            itemSpacing="[0,4]"
+            numRows="10"
+            drawFocusFeedback="false"
+            vertFocusAnimationStyle="floatingFocus" />
+
+        <!-- what the focused setting is for -->
+        <Group translation="[90,856]">
+            <Rectangle width="1740" height="136" color="0x18242FFF" />
+            <Label id="desc" translation="[30,12]" width="1680" height="112" wrap="true" maxLines="3" vertAlign="center" font="font:SmallSystemFont" color="0xA8B3BFFF" />
+        </Group>
+        <Label id="hint" translation="[90,1015]" width="1740" font="font:SmallestSystemFont" color="0x7F8C99FF" />
     </children>
 </component>
