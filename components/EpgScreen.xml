@@ -67,6 +67,6 @@
         <Label id="hint" translation="[90,1005]" width="1740" font="font:SmallestSystemFont" color="0x7F8C99FF" />
         <Timer id="loadTimer" duration="0.4" repeat="false" />
         <!-- channel list: programme progress and recording dots, each minute -->
-        <Timer id="nowTimer" duration="60" repeat="true" />
+        <Timer id="nowTimer" duration="30" repeat="true" />
     </children>
 </component>

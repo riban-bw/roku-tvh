@@ -17,6 +17,7 @@ sub init()
     m.loadTimer.observeField("fire", "onLoadTimer")
     m.nowTask = invalid
     m.nowInfo = invalid
+    m.nowAgain = false
     m.nowTimer = m.top.findNode("nowTimer")
     m.nowTimer.observeField("fire", "onNowTimer")
     m.nowTimer.control = "start"
@@ -299,7 +300,14 @@ end sub
 ' ---------- Channel list: now and recording ----------
 
 sub loadNowInfo()
-    if m.nowTask <> invalid or m.chanList.Count() = 0 then return
+    if m.chanList.Count() = 0 then return
+    if m.nowTask <> invalid then
+        ' a fetch is under way but may predate a change just made:
+        ' fetch again when it returns
+        m.nowAgain = true
+        return
+    end if
+    m.nowAgain = false
     m.nowTask = CreateObject("roSGNode", "ApiTask")
     m.nowTask.observeField("response", "onNowInfo")
     m.nowTask.request = { action: "nowinfo", cfg: getConfig() }
@@ -309,9 +317,11 @@ end sub
 sub onNowInfo()
     res = m.nowTask.response
     m.nowTask = invalid
+    if m.nowAgain then loadNowInfo()
     if res = invalid or not res.ok then return
     m.nowInfo = res
     showNowInfo()
+    gridShowRecording()
 end sub
 
 ' Progress bars move on between fetches (and a programme that ended

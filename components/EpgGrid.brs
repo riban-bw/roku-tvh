@@ -370,6 +370,7 @@ sub gridRender()
         if idx >= n then
             row.bg.visible = false
             row.label.text = ""
+            row.dot.visible = false
         else
             gridDrawRow(row, idx, pps, gEnd)
         end if
@@ -387,6 +388,35 @@ sub gridRender()
     updateHeader()
 end sub
 
+' The red recording dot beside a channel name, as in the list view.
+sub gridRowRecording(row as object, ch as object)
+    rec = m.nowInfo <> invalid and m.nowInfo.recording.DoesExist(ch.uuid)
+    row.dot.visible = rec
+    if rec then
+        row.label.translation = [m.gChanX + 38, row.y]
+        row.label.width = m.gChanW - 48
+    else
+        row.label.translation = [m.gChanX + 14, row.y]
+        row.label.width = m.gChanW - 24
+    end if
+end sub
+
+' New "now" information arrived: update the dots on the rows on screen
+' without redrawing the programmes.
+sub gridShowRecording()
+    if not m.gridMode then return
+    n = m.chanList.Count()
+    for r = 0 to m.gRows - 1
+        idx = m.gridTop + r
+        row = m.gridRowNodes[r]
+        if idx < n then
+            gridRowRecording(row, m.chanList[idx])
+        else
+            row.dot.visible = false
+        end if
+    end for
+end sub
+
 sub gridDrawRow(row as object, idx as integer, pps as float, gEnd as integer)
     ch = m.chanList[idx]
     y = row.y
@@ -394,15 +424,7 @@ sub gridDrawRow(row as object, idx as integer, pps as float, gEnd as integer)
     row.bg.visible = true
     if focusedRow then row.bg.color = "0x2A4560FF" else row.bg.color = "0x18242FFF"
     if ch.number > 0 then row.label.text = ch.number.ToStr() + "  " + ch.name else row.label.text = ch.name
-    if m.nowInfo.recording.DoesExist(ch.uuid) then
-        row.dot.visible = true
-        row.label.translation = [m.gChanX + 38, y]
-        row.label.width = m.gChanW - 48
-    else
-        row.dot.visible = false
-        row.label.translation = [m.gChanX + 14, y]
-        row.label.width = m.gChanW - 24
-    end if
+    gridRowRecording(row, ch)
     if focusedRow then row.label.color = "0xFFFFFFFF" else row.label.color = "0xD8DEE4FF"
     blocks = row.blocks
     evs = gridEvents(idx)
