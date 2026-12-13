@@ -69,6 +69,7 @@
         <Timer id="searchTimer" duration="0.4" repeat="false" />
         <Timer id="thumbTimer" duration="0.6" repeat="false" />
         <Timer id="rowTimer" duration="0.05" repeat="false" />
+        <Timer id="scanTimer" duration="0.25" repeat="true" />
 
         <!-- now playing, full screen (OK on the playing track) -->
         <Group id="overlay" visible="false">
