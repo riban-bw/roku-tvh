@@ -7,9 +7,13 @@ sub Main(args as dynamic)
     globalNode = screen.getGlobalNode()
     globalNode.addField("exitApp", "boolean", true)
     globalNode.observeField("exitApp", port)
+    ' Set when the Roku runs short of memory: screens drop what they have
+    ' cached (see watchMemory).
+    globalNode.addField("memoryLow", "boolean", true)
 
     screen.CreateScene("MainScene")
     screen.Show()
+    memory = watchMemory(port)
 
     while true
         msg = wait(0, port)
@@ -19,5 +23,57 @@ sub Main(args as dynamic)
             screen.Close()
             return
         end if
+        if msgType = "roAppMemoryMonitorEvent" or msgType = "roDeviceInfoEvent" then
+            onMemoryEvent(msg, memory, globalNode)
+        end if
     end while
+end sub
+
+' Ask the Roku to say when this app nears its memory limit, or when the
+' device as a whole is low. Older Roku OS versions lack some of these
+' calls: memory is then simply not watched.
+function watchMemory(port as object) as object
+    w = { monitor: invalid, device: invalid }
+    try
+        mon = CreateObject("roAppMemoryMonitor")
+        if mon <> invalid then
+            mon.SetMessagePort(port)
+            mon.EnableMemoryWarningEvent(true)
+            w.monitor = mon
+            limit = mon.GetChannelMemoryLimit()
+            if limit <> invalid then print "Memory limit: "; FormatJson(limit)
+            print "Memory available: "; mon.GetChannelAvailableMemory(); " KB ("; mon.GetMemoryLimitPercent(); "% of limit used)"
+        end if
+    catch e
+        print "Memory monitor unavailable: "; e.message
+    end try
+    try
+        di = CreateObject("roDeviceInfo")
+        di.SetMessagePort(port)
+        di.EnableLowGeneralMemoryEvent(true)
+        w.device = di
+    catch e
+        print "Low memory events unavailable: "; e.message
+    end try
+    return w
+end function
+
+sub onMemoryEvent(msg as object, memory as object, globalNode as object)
+    low = false
+    if type(msg) = "roAppMemoryMonitorEvent" then
+        low = true
+        try
+            print "Memory warning: "; FormatJson(msg.GetInfo())
+            if memory.monitor <> invalid then print "Memory used: "; memory.monitor.GetMemoryLimitPercent(); "% of limit"
+        catch e
+        end try
+    else
+        info = msg.GetInfo()
+        if info <> invalid and info.generalMemoryLevel <> invalid then
+            level = info.generalMemoryLevel
+            print "Device memory level: "; level
+            low = level = "low" or level = "critical"
+        end if
+    end if
+    if low then globalNode.memoryLow = true
 end sub

@@ -18,6 +18,7 @@ sub init()
     m.nowTask = invalid
     m.nowInfo = invalid
     m.nowAgain = false
+    m.global.observeField("memoryLow", "onMemoryLow")
     m.nowTimer = m.top.findNode("nowTimer")
     m.nowTimer.observeField("fire", "onNowTimer")
     m.nowTimer.control = "start"
@@ -48,6 +49,24 @@ sub init()
     m.timerEnabled = {}   ' timer uuid -> enabled, for dim red disabled timers
     m.timerStateTask = invalid
     gridInit()
+end sub
+
+'' The Roku is short of memory: forget the cached programmes of channels
+' not on screen (they are fetched again as needed).
+sub onMemoryLow()
+    keep = {}
+    ch = currentChannel()
+    if ch <> invalid then keep[ch.uuid] = true
+    if m.gridMode then
+        for i = m.gridTop to m.gridTop + m.gRows - 1
+            if i < m.chanList.Count() then keep[m.chanList[i].uuid] = true
+        end for
+    end if
+    for each c in [m.cache, m.gridCache]
+        for each u in c.Keys()
+            if not keep.DoesExist(u) then c.Delete(u)
+        end for
+    end for
 end sub
 
 ' ---------- Picture in picture ----------

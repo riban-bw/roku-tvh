@@ -747,7 +747,6 @@ function tmdbSearch(key as string, kind as string, title as string, year as stri
     port = CreateObject("roMessagePort")
     xfer.SetMessagePort(port)
     xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
-    xfer.InitClientCertificates()
     if Len(key) > 40 then
         xfer.AddHeader("Authorization", "Bearer " + key)   ' an API read access token
     else
@@ -798,7 +797,6 @@ function fetchToFile(cfg as object, url as string, path as string, withLogin as 
     xfer.SetUrl(url)
     if LCase(Left(url, 6)) = "https:" then
         xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
-        xfer.InitClientCertificates()
     end if
     if withLogin and cfg.user <> "" then
         if useBasic then
@@ -841,7 +839,6 @@ function doRequest(cfg as object, method as string, url as string, body as strin
     xfer.EnableEncodings(true)
     if LCase(Left(url, 6)) = "https:" then
         xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
-        xfer.InitClientCertificates()
     end if
     if cfg.user <> "" then
         if useBasic then

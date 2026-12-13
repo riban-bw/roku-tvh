@@ -398,7 +398,6 @@ function httpDo(method as string, url as string, body as string, headers as obje
     x.EnableEncodings(true)
     if LCase(Left(url, 6)) = "https:" then
         x.SetCertificatesFile("common:/certs/ca-bundle.crt")
-        x.InitClientCertificates()
     end if
     for each h in headers
         c = Instr(1, h, ":")
