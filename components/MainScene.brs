@@ -10,6 +10,7 @@ sub init()
     m.media = m.top.findNode("media")
     m.media.observeField("playRequest", "onMediaPlay")
     m.media.observeField("exitRequest", "onViewBack")
+    m.media.observeField("idleBack", "onIdleBack")
     m.dvd = m.top.findNode("dvd")
     m.dvd.observeField("playRequest", "onDvdPlay")
     m.dvd.observeField("exitRequest", "onViewBack")
@@ -40,6 +41,12 @@ sub init()
     m.clockTimer = m.top.findNode("clockTimer")
     m.clockTimer.observeField("fire", "updateClock")
     m.clockTimer.control = "start"
+    m.musicBar = m.top.findNode("musicBar")
+    m.musicIcon = m.top.findNode("musicIcon")
+    m.musicText = m.top.findNode("musicText")
+    m.measure = m.top.findNode("measure")
+    m.global.observeField("musicState", "updateMusicBar")
+    m.global.observeField("musicTitle", "updateMusicBar")
     updateClock()
     m.playerReturn = "recordings"
     m.lastView = "recordings"
@@ -67,10 +74,34 @@ sub showOnly(screen as object)
     m.dvd.visible = false
     screen.visible = true
     m.clock.visible = not screen.isSameNode(m.player) and not screen.isSameNode(m.dvd)
+    updateMusicBar()
 end sub
 
 sub updateClock()
     m.clock.text = formatClock()
+    updateMusicBar()
+end sub
+
+' The track playing, in the top bar under the clock, on every screen with
+' the clock except Music (which shows it in its own now playing panel).
+sub updateMusicBar()
+    st = m.global.musicState
+    show = (st = "playing" or st = "paused" or st = "buffering") and m.clock.visible
+    if m.media.visible and m.mediaMode = "music" then show = false
+    m.musicBar.visible = show
+    if not show then return
+    if st = "paused" then m.musicIcon.uri = "pkg:/images/ctl_pause.png" else m.musicIcon.uri = "pkg:/images/ctl_play.png"
+    t = m.global.musicTitle
+    if t = invalid then t = ""
+    right = 1830   ' where the text ends
+    left = 1170    ' (clear of the headings and the lists' details)
+    m.measure.text = t
+    w = m.measure.boundingRect().width
+    if w > right - left - 40 then w = right - left - 40
+    if w < 0 then w = 0
+    m.musicText.width = w
+    m.musicText.text = t
+    m.musicBar.translation = [right - w - 40, 95]
 end sub
 
 sub showHome()
@@ -156,7 +187,7 @@ sub onDlnaProbe()
     end if
 end sub
 
-sub showMedia(mode as string, fromPlayer = false as boolean)
+sub showMedia(mode as string, fromPlayer = false as boolean, restore = false as boolean)
     if m.dlna = invalid then
         showHome()
         return
@@ -164,7 +195,7 @@ sub showMedia(mode as string, fromPlayer = false as boolean)
     m.mediaMode = mode
     m.lastView = mode
     showOnly(m.media)
-    m.media.callFunc("activate", { mode: mode, server: m.dlna, fromPlayer: fromPlayer })
+    m.media.callFunc("activate", { mode: mode, server: m.dlna, fromPlayer: fromPlayer, restore: restore })
 end sub
 
 sub onMediaPlay()
@@ -179,6 +210,11 @@ sub onHomeChoose()
         showEpg()
     else if target = "timers" then
         showTimers()
+    else if target = "playing" then
+        if m.dlna <> invalid then
+            showMedia("music")
+            m.media.callFunc("showPlaying", { listOnly: true })
+        end if
     else if target = "video" or target = "music" then
         showMedia(target)
     else if target = "dvd" then
@@ -221,6 +257,7 @@ sub onPipRequest()
     m.pipMode = true
     m.epg.visible = true
     m.clock.visible = true
+    updateMusicBar()
     m.player.callFunc("setPip", { on: true, rect: [1230, 654, 600, 338] })
     m.epg.callFunc("pip", { mode: m.player.pipRequest, channel: m.player.lastChannel })
 end sub
@@ -231,6 +268,7 @@ sub endPip()
     m.epg.callFunc("endPip", {})
     m.epg.visible = false
     m.clock.visible = false
+    updateMusicBar()
     m.player.callFunc("setPip", { on: false })
 end sub
 
@@ -336,9 +374,47 @@ sub onIdleTimer()
     if m.idleShown then return
     m.idleShown = true
     if m.dlna = invalid or m.player.visible or m.settings.visible or busyWithDialog() then return
-    if not m.media.visible or m.mediaMode <> "music" then showMedia("music")
-    m.media.callFunc("showPlaying", {})
+    ' where it was, for Back from the music player (see onIdleBack)
+    inMusic = m.media.visible and m.mediaMode = "music"
+    m.idleFrom = invalid
+    if not inMusic then
+        screen = invalid
+        for each s in [m.home, m.recordings, m.timers, m.epg, m.media, m.dvd]
+            if s.visible then screen = s
+        end for
+        if screen <> invalid then m.idleFrom = { screen: screen, mode: m.mediaMode, lastView: m.lastView, focus: focusedLeaf() }
+        showMedia("music")
+    end if
+    m.media.callFunc("showPlaying", { idle: true, stay: inMusic })
 end sub
+
+' Back from the music player that idle opened: the screen it was on, as it
+' was (Music itself puts its list back).
+sub onIdleBack()
+    f = m.idleFrom
+    m.idleFrom = invalid
+    if f = invalid then return
+    m.lastView = f.lastView
+    if f.screen.isSameNode(m.media) then
+        showMedia(f.mode, false, true)
+        return
+    end if
+    showOnly(f.screen)
+    if f.focus <> invalid then f.focus.setFocus(true)
+end sub
+
+' The node that has the keys.
+function focusedLeaf() as dynamic
+    n = m.top.focusedChild
+    depth = 0
+    while n <> invalid and depth < 30
+        c = n.focusedChild
+        if c = invalid or c.isSameNode(n) then return n
+        n = c
+        depth = depth + 1
+    end while
+    return n
+end function
 
 ' A menu, picker or keyboard has the keys (leaving it could lose changes).
 function busyWithDialog() as boolean

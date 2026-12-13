@@ -66,6 +66,9 @@ sub init()
     m.fullContent = invalid
     m.allItems = []
     m.sortedHere = false
+    m.savedStacks = {}     ' mode -> the folders it was in, when left for the other mode
+    m.idleReturn = false   ' the player was opened when idle: Back goes back (see idleBack)
+    m.idleStack = invalid
     initSortTables()
     m.detailTask = invalid
     m.liteFolder = false
@@ -133,6 +136,13 @@ function activate(params as dynamic) as dynamic
     newMode = params.mode
     server = params.server
     same = m.server <> invalid and m.server.control = server.control and m.mode = newMode
+    if not same and m.server <> invalid and m.stack.Count() > 0 then
+        ' kept, for going back to it (see restore)
+        m.stack.Peek().focus = focusIndex()
+        m.savedStacks[m.mode] = { control: m.server.control, stack: copyStack(m.stack) }
+    end if
+    m.idleReturn = false
+    m.idleStack = invalid
     m.server = server
     m.mode = newMode
     m.step = getConfig().skipFwd.ToInt()
@@ -143,7 +153,11 @@ function activate(params as dynamic) as dynamic
     else
         m.artIcon.uri = "pkg:/images/home_music.png"
     end if
-    if not same or m.stack.Count() = 0 then
+    saved = m.savedStacks[m.mode]
+    if params.restore = true and not same and saved <> invalid and saved.control = server.control then
+        m.stack = copyStack(saved.stack)   ' back to the folder it was on
+        openFolder()
+    else if not same or m.stack.Count() = 0 then
         rootId = server.music
         title = "Music"
         if m.mode = "video" then
@@ -183,6 +197,7 @@ sub openFolder()
     m.complete = false
     m.liteFolder = false
     m.sortedHere = false
+    m.holdRows = false   ' (rows not shown until the folder is complete and sorted)
     m.bySi = {}        ' server index (as a string) -> item
     m.rowsBuilt = 0    ' items with a row in the list (m.items[0 .. rowsBuilt-1])
     m.rowTimer.control = "stop"
@@ -346,6 +361,17 @@ end sub
 
 ' After a page (first: the first) has been added to m.items.
 sub pageDone(first as boolean)
+    if first and not m.complete and inTitleOrder() then
+        ' a folder listed by title, to be sorted again here once complete:
+        ' "Loading" until then, so the list is only ever seen sorted
+        m.holdRows = true
+        showHeading()
+        return
+    end if
+    if m.holdRows and m.complete then
+        m.holdRows = false
+        first = true   ' (its first rows)
+    end if
     if m.complete and inTitleOrder() then
         ' sorted here: the rows already shown are made again in the new order,
         ' on the same item
@@ -1346,14 +1372,45 @@ function focusOnPlaying() as boolean
 end function
 
 ' After a while without a key press (see MainScene): the playing track in
-' the list, and the full-screen player over it.
+' the list, and the full-screen player over it (listOnly: just the list).
 function showPlaying(params as dynamic) as dynamic
     if m.playlist.Count() = 0 then return false
     if m.ovOpen or m.plOpen then return true
+    if params.idle = true then
+        ' Back from the player goes back to where it was: this list (stay)
+        ' or the screen before (see MainScene)
+        m.idleReturn = true
+        m.idleStack = invalid
+        if params.stay = true and m.stack.Count() > 0 then
+            m.stack.Peek().focus = focusIndex()
+            m.idleStack = copyStack(m.stack)
+        end if
+    end if
     goToPlaying()
-    openOverlay()
+    if params.listOnly <> true then openOverlay()
     return true
 end function
+
+' Back from the player opened when idle.
+sub idleBack()
+    st = m.idleStack
+    m.idleStack = invalid
+    if st = invalid then
+        m.top.idleBack = true
+        return
+    end if
+    if st.Count() = m.stack.Count() and st.Peek().id = m.stack.Peek().id then
+        ' the same folder: the row it was on
+        i = st.Peek().focus
+        if i >= 0 and i < m.rowsBuilt then
+            m.ownJump = true
+            m.list.jumpToItem = i
+        end if
+        return
+    end if
+    m.stack = st
+    openFolder()
+end sub
 
 function stopAudio(params as dynamic) as dynamic
     stopMusic()
@@ -1361,11 +1418,15 @@ function stopAudio(params as dynamic) as dynamic
 end function
 
 sub stopMusic()
+    if m.scanSpeed <> 0 and m.scanEntry <> invalid and m.scanEntry.url = m.posUrl then
+        m.posSecs = Int(m.scanPos)   ' stopped while scanning: the place reached
+    else if m.playlist.Count() > 0 then
+        noteMusicPos()
+    end if
     endScan()
     closeOverlay()
     closePlaylistView()
     if m.playlist.Count() = 0 then return
-    noteMusicPos()
     saveMusicPos()
     m.posUrl = ""
     m.audio.control = "stop"
@@ -1646,7 +1707,9 @@ end sub
 ' On each position report: the playing track's place, saved every 10 s, and
 ' that of the one before when another starts.
 sub noteMusicPos()
-    if m.scanSpeed <> 0 or m.audio.state <> "playing" then return
+    if m.scanSpeed <> 0 or m.scanQ <> invalid or m.audio.state <> "playing" then return
+    ' (a stream starting, or yet to seek: its position is not the track's yet)
+    if m.srcStarting or m.seekOnPlay > 0 then return
     cur = currentTrack()
     if cur = invalid then return
     if cur.url <> m.posUrl then
@@ -1810,7 +1873,7 @@ sub openPlaylistView(fromOverlay as boolean)
     m.plView.visible = true
     m.plList.content = CreateObject("roSGNode", "ContentNode")
     m.plRows = 0
-    m.plBadged = []
+    m.plBadged = [playIndex()]   ' (the row built with the badge, cleared when another plays)
     addPlaylistRows()
     i = playIndex()
     if i > 0 and i < m.plRows then m.plList.jumpToItem = i
@@ -2077,12 +2140,13 @@ function onPlaylistKey(key as string) as boolean
 end function
 
 sub showNowPlaying()
+    shareMusicTitle()
     cur = currentTrack()
     if cur = invalid then
         if m.playlist.Count() = 0 then m.nowPlaying.visible = false
         return
     end if
-    m.nowPlaying.visible = true
+    m.nowPlaying.visible = m.mode = "music"   ' (in Video: the top bar shows it, see MainScene)
     st = m.audio.state
     label = "Now playing"
     if st = "paused" then label = "Paused"
@@ -2180,6 +2244,7 @@ end sub
 
 sub closeOverlay()
     m.ovPending = false
+    m.idleReturn = false
     cancelScan()
     if not m.ovOpen then return
     m.ovOpen = false
@@ -2236,7 +2301,9 @@ function onOverlayKey(key as string) as boolean
     if key = "back" and scanning then
         cancelScan()
     else if key = "back" then
+        fromIdle = m.idleReturn
         closeOverlay()
+        if fromIdle then idleBack()
     else if key = "left" then
         m.ovIdx = (m.ovIdx + n - 1) mod n
     else if key = "right" then
@@ -2650,7 +2717,19 @@ end sub
 sub shareMusicState()
     st = ""
     if m.playlist.Count() > 0 then st = m.audio.state
+    shareMusicTitle()
     if m.global.musicState <> st then m.global.musicState = st
+end sub
+
+' The track playing, for the top bar of the other screens (see MainScene).
+sub shareMusicTitle()
+    t = ""
+    cur = currentTrack()
+    if cur <> invalid then
+        t = cur.title
+        if cur.artist <> "" then t = t + "   " + Chr(183) + "   " + cur.artist
+    end if
+    if m.global.musicTitle <> t then m.global.musicTitle = t
 end sub
 
 ' Play/Pause: pauses music that is playing; on a music folder, plays all of

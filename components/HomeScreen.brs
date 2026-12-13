@@ -159,7 +159,13 @@ sub updateTiles()
 end sub
 
 sub onExitChoice(idx as integer)
-    if idx = 0 then m.top.exitRequest = true
+    if idx < 0 or idx >= m.exitActions.Count() then return
+    a = m.exitActions[idx]
+    if a = "exit" then
+        m.top.exitRequest = true
+    else if a = "music" then
+        m.top.choose = "playing"   ' Music, on the track playing
+    end if
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
@@ -181,7 +187,16 @@ function onKeyEvent(key as string, press as boolean) as boolean
         m.top.choose = m.items[m.index].id
         return true
     else if key = "back" then
-        showDialog("Exit Tvheadend client?", [], ["Exit", "Cancel"], onExitChoice, 0)
+        labels = ["Exit"]
+        m.exitActions = ["exit"]
+        st = m.global.musicState
+        if st = "playing" or st = "paused" or st = "buffering" then
+            labels.Push("Go to the playing track")
+            m.exitActions.Push("music")
+        end if
+        labels.Push("Cancel")
+        m.exitActions.Push("cancel")
+        showDialog("Exit Tvheadend client?", [], labels, onExitChoice, 0)
         return true
     end if
     return false

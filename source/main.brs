@@ -14,6 +14,8 @@ sub Main(args as dynamic)
     ' and acts on musicCommand (see musicPlayKey in common/utils.brs)
     globalNode.addField("musicState", "string", false)
     globalNode.addField("musicCommand", "string", true)
+    ' the track playing ("title  ·  artist"), for the top bar of other screens
+    globalNode.addField("musicTitle", "string", false)
 
     screen.CreateScene("MainScene")
     screen.Show()
