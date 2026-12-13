@@ -279,20 +279,24 @@ sub clearDetails()
 end sub
 
 sub onItemFocused()
-    ' Rewind / Fast Fwd page the list before this screen sees them: on the
-    ' playing track they change track instead, so put the focus back
+    ' Rewind / Fast Fwd page the list before this screen sees them: while
+    ' music plays (or on the playing track) they move within the track
+    ' instead, so put the focus back. Away from the playing track only a
+    ' page-sized jump counts (a held Up/Down can also jump several rows).
     idx = m.list.itemFocused
     prev = m.prevFocus
     m.prevFocus = idx
     own = m.ownJump = true
     m.ownJump = false
-    if not own and prev <> invalid and prev >= 0 and prev < m.items.Count() and Abs(idx - prev) >= 2 then
-        if m.mode = "music" and isPlaying(m.items[prev]) then
+    if not own and m.mode = "music" and prev <> invalid and prev >= 0 and prev < m.items.Count() and Abs(idx - prev) >= 2 then
+        d = Abs(idx - prev)
+        n = m.items.Count()
+        pageJump = d = 7 or (d < 7 and (idx = 0 or idx = n - 1))
+        if isPlaying(m.items[prev]) or (musicActive() and pageJump) then
             m.ownJump = true
             m.list.jumpToItem = prev
             m.prevFocus = prev
-            m.followSkip = true
-            if idx > prev then skipTrack(1) else skipTrack(-1)
+            if idx > prev then stepTrack(1) else stepTrack(-1)
             return
         end if
     end if
