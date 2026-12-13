@@ -50,6 +50,8 @@ sub init()
     m.searchKb.observeField("text", "onSearchTyped")
     m.searchTimer = m.top.findNode("searchTimer")
     m.searchTimer.observeField("fire", "onSearchTimer")
+    m.rowTimer = m.top.findNode("rowTimer")   ' builds the rows of a large folder a batch at a time
+    m.rowTimer.observeField("fire", "onRowTimer")
     m.searchOpen = false   ' the keyboard has the keys
     m.searchText = ""      ' the filter in force
     m.searchGen = 0
@@ -155,6 +157,7 @@ sub openFolder()
     m.sortedHere = false
     m.bySi = {}        ' server index (as a string) -> item
     m.rowsBuilt = 0    ' items with a row in the list (m.items[0 .. rowsBuilt-1])
+    m.rowTimer.control = "stop"
     m.loadClock = CreateObject("roTimespan")
     cancelDetail()
     m.prevFocus = -1
@@ -267,13 +270,19 @@ sub onPage(evt as object)
             m.pendingFocus = i
         end if
     end if
+    applyPendingFocus()
+    showHeading()
+    if not m.complete then loadPage(got)
+end sub
+
+' Once the folder has loaded: move to the row it is to open on (the one
+' it was left on, or the playing track) when that row has been built.
+sub applyPendingFocus()
     if m.complete and m.pendingFocus > 0 and m.pendingFocus < m.rowsBuilt then
         m.ownJump = true
         m.list.jumpToItem = m.pendingFocus
         m.pendingFocus = -1
     end if
-    showHeading()
-    if not m.complete then loadPage(got)
 end sub
 
 ' A folder the server lists by title, sorted again here: leading
@@ -332,15 +341,31 @@ sub initSortTables()
     end for
 end sub
 
-' Rows for the items that have none yet.
+' Rows for the items that have none yet, 250 at a time: the rest follow
+' from rowTimer. Thousands at once (a large folder) can run past the time
+' the Roku allows one call on this thread, more so while the list is being
+' scrolled, and the channel is stopped.
 sub addRows()
-    content = m.list.content
-    for i = m.rowsBuilt to m.items.Count() - 1
+    last = m.items.Count() - 1
+    if last > m.rowsBuilt + 249 then last = m.rowsBuilt + 249
+    nodes = []
+    for i = m.rowsBuilt to last
         it = m.items[i]
         it.row = i
-        fillRow(content.createChild("ContentNode"), it)
+        c = CreateObject("roSGNode", "ContentNode")
+        fillRow(c, it)
+        nodes.Push(c)
     end for
-    m.rowsBuilt = m.items.Count()
+    if nodes.Count() > 0 then m.list.content.appendChildren(nodes)
+    m.rowsBuilt = last + 1
+    if m.rowsBuilt < m.items.Count() then m.rowTimer.control = "start"
+end sub
+
+sub onRowTimer()
+    if m.searchText <> "" then return   ' (cannot happen: search waits for all the rows)
+    addRows()
+    applyPendingFocus()
+    showHeading()
 end sub
 
 ' ---------- Details of a large folder, fetched as they are looked at ----------
@@ -1516,7 +1541,7 @@ end function
 ' from them back to the keyboard, Back ends the search.
 
 sub startSearch()
-    if not m.complete then
+    if not m.complete or m.rowsBuilt < m.items.Count() then
         m.count.text = "Wait for the folder to finish loading..."
         return
     end if
