@@ -2,8 +2,8 @@
 ' as the server serves them; OK opens a folder, plays a video (in the
 ' player) or opens a track's menu (Play plays it, followed by the rest of
 ' the folder). Music keeps playing after leaving (until other playback
-' starts or it is stopped from the * menu, which also searches the folder's
-' titles). Rewind/Fast Fwd page the list; in the full-screen controls they
+' starts or it is stopped from the menu: OK held, or *). The menu, and a
+' track's OK menu, search the folder's titles. Rewind/Fast Fwd page the list; in the full-screen controls they
 ' scan. On the playing track, OK opens the full-screen controls and
 ' Left/Right go to the previous/next track. The playlist view edits the queue.
 ' Instant Replay goes to the playing track from anywhere in Music.
@@ -50,6 +50,9 @@ sub init()
     m.searchKb.observeField("text", "onSearchTyped")
     m.searchTimer = m.top.findNode("searchTimer")
     m.searchTimer.observeField("fire", "onSearchTimer")
+    m.holdTimer = m.top.findNode("holdTimer")   ' OK held down: the menu (see onItemSelected)
+    m.holdTimer.observeField("fire", "onHoldTimer")
+    m.okPending = -1    ' the row OK went down on, until it comes up or is held
     m.rowTimer = m.top.findNode("rowTimer")   ' builds the rows of a large folder a batch at a time
     m.rowTimer.observeField("fire", "onRowTimer")
     m.scanTimer = m.top.findNode("scanTimer")   ' rewind / fast forward in the music controls
@@ -799,9 +802,33 @@ end sub
 
 ' ---------- Opening and playing ----------
 
+' The list reports OK as it goes down. Released within holdTimer's 0.6 s it
+' opens / plays the row; held longer it opens the menu (* cannot: the Roku
+' takes * for its own options while music is loaded).
 sub onItemSelected()
+    m.okPending = focusIndex()
+    m.holdTimer.control = "stop"
+    m.holdTimer.control = "start"
+end sub
+
+' OK released (from onKeyEvent).
+sub onOkUp()
+    if m.okPending < 0 then return
+    m.holdTimer.control = "stop"
+    idx = m.okPending
+    m.okPending = -1
     m.selectPlay = false
-    selectIndex(focusIndex())
+    selectIndex(idx)
+end sub
+
+sub onHoldTimer()
+    if m.okPending < 0 then return
+    idx = m.okPending
+    m.okPending = -1
+    if not showMenu() then
+        m.selectPlay = false
+        selectIndex(idx)   ' no menu yet: as a short press
+    end if
 end sub
 
 ' OK on row idx. In a large folder, a video or track waits for its details
@@ -882,6 +909,10 @@ sub showTrackMenu(idx as integer)
     end if
     labels.Push("Info")
     m.trackActions.Push("info")
+    if m.complete then
+        labels.Push("Search titles...")
+        m.trackActions.Push("search")
+    end if
     showDialog(it.title, lines, labels, onTrackMenu, 0)
 end sub
 
@@ -908,6 +939,8 @@ sub onTrackMenu(idx as integer)
         showTrackInfo(it)
     else if a = "playlist" then
         openPlaylistView(false)
+    else if a = "search" then
+        startSearch()
     end if
 end sub
 
@@ -2629,8 +2662,8 @@ sub resetSearch()
     if m.top.visible and m.searchKb.hasFocus() then m.list.setFocus(true)
 end sub
 
-' * on the list: a menu.
-sub showMenu()
+' * or OK held on the list: a menu.
+function showMenu() as boolean
     m.menuActions = []
     labels = []
     if m.complete then
@@ -2645,9 +2678,10 @@ sub showMenu()
         labels.Push("Stop music")
         m.menuActions.Push("stop")
     end if
-    if labels.Count() = 0 then return
+    if labels.Count() = 0 then return false
     showDialog(m.stack.Peek().title, [], labels, onMenu)
-end sub
+    return true
+end function
 
 sub onMenu(idx as integer)
     if idx < 0 or idx >= m.menuActions.Count() then return
@@ -2688,9 +2722,9 @@ sub showHints()
         showHint(m.hint, "Matches titles      {left}  Results      {back}  Cancel search      {replay}  Delete      {play}  Space      *  Clear text")
         return
     end if
-    back = "*  Menu      {back}  Up a folder"
-    if m.stack.Count() <= 1 then back = "*  Menu      {back}  Home"
-    if m.searchPanel.visible then back = "{right}  Edit search      *  Menu      {back}  End search"
+    back = "Hold OK  Menu      {back}  Up a folder"
+    if m.stack.Count() <= 1 then back = "Hold OK  Menu      {back}  Home"
+    if m.searchPanel.visible then back = "{right}  Edit search      Hold OK  Menu      {back}  End search"
     az = ""
     if m.az.visible then az = "{left}  A-Z      "
     it = focusedItem()
@@ -2749,6 +2783,7 @@ sub playKey()
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
+    if key = "OK" and not press then onOkUp()
     if not press then return false
     if m.plOpen then return onPlaylistKey(key)
     if m.ovOpen then return onOverlayKey(key)

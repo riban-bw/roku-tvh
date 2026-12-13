@@ -2,7 +2,10 @@ sub init()
     m.list = m.top.findNode("list")
     m.header = m.top.findNode("header")
     m.message = m.top.findNode("message")
-    m.list.observeField("itemSelected", "onItemSelected")
+    m.list.observeField("itemSelected", "onListSelected")
+    m.holdTimer = m.top.findNode("holdTimer")   ' OK held down: the menu (see onListSelected)
+    m.holdTimer.observeField("fire", "onHoldTimer")
+    m.okPending = false   ' OK went down on a timer, and has not come up or been held
     m.list.observeField("itemFocused", "onItemFocused")
     ' while a held key scrolls the list, itemFocused only changes when it
     ' stops; currFocusRow follows the scroll, so the scroll bar can too
@@ -27,7 +30,7 @@ sub init()
     m.busy.poster.width = 48
     m.busy.poster.height = 48
     m.hint = m.top.findNode("hint")
-    m.normalHint = "OK  Edit / cancel timer      {rew}{fwd}  Page      {left}{right}  Scroll info      *  Menu, search      {back}  Home"
+    m.normalHint = "OK  Edit / cancel timer      {rew}{fwd}  Page      {left}{right}  Scroll info      Hold OK  Menu, search      {back}  Home"
     showHint(m.hint, m.normalHint)
     m.searchPanel = m.top.findNode("searchPanel")
     m.searchKb = m.top.findNode("searchKb")
@@ -292,7 +295,7 @@ sub closeSearchEntry()
         return
     end if
     m.list.setFocus(true)   ' the keyboard stays on screen until the search ends
-    showHint(m.hint, "OK  Edit / cancel timer      {right}  Edit search      {rew}{fwd}  Page      *  Menu      {back}  End search")
+    showHint(m.hint, "OK  Edit / cancel timer      {right}  Edit search      {rew}{fwd}  Page      Hold OK  Menu      {back}  End search")
 end sub
 
 sub endSearch()
@@ -370,6 +373,29 @@ end function
 
 ' ---------- Timer menu ----------
 
+' The list reports OK as it goes down. Released within holdTimer's 0.6 s it
+' edits the timer; held longer it opens the screen menu (* cannot: the Roku
+' takes * for its own options while music is loaded).
+sub onListSelected()
+    m.okPending = true
+    m.holdTimer.control = "stop"
+    m.holdTimer.control = "start"
+end sub
+
+' OK released (from onKeyEvent).
+sub onOkUp()
+    if not m.okPending then return
+    m.holdTimer.control = "stop"
+    m.okPending = false
+    onItemSelected()
+end sub
+
+sub onHoldTimer()
+    if not m.okPending then return
+    m.okPending = false
+    showScreenMenu()
+end sub
+
 sub onItemSelected()
     node = currentNode()
     if node = invalid then return
@@ -444,6 +470,7 @@ end sub
 ' ---------- Keys ----------
 
 function onKeyEvent(key as string, press as boolean) as boolean
+    if key = "OK" and not press then onOkUp()
     if not press then return false
     if musicPlayKey(key) then return true
     if m.searchOpen then
@@ -466,6 +493,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return true
     else if key = "options" then
         showScreenMenu()
+        return true
+    else if key = "OK" and not m.okPending and currentNode() = invalid then
+        showScreenMenu()   ' no timers (the list reports nothing): New timer, search
         return true
     else if key = "right" then
         if m.searchPanel.visible then

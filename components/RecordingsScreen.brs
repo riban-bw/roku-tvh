@@ -15,7 +15,7 @@ sub init()
     m.searchTimer.observeField("fire", "onSearchTimer")
     m.searchOpen = false
     m.hint = m.top.findNode("hint")
-    m.normalHint = "OK  Info and options      {play}  Resume / play      {rew}{fwd}  Page      {left}{right}  Scroll info      *  Options      {back}  Home"
+    m.normalHint = "OK  Info and options      {play}  Resume / play      {rew}{fwd}  Page      {left}{right}  Scroll info      {back}  Home"
     m.detClip = m.top.findNode("detClip")
     m.detPlace = m.top.findNode("detPlace")
     m.detPlaceIcon = m.top.findNode("detPlaceIcon")
@@ -514,9 +514,9 @@ end sub
 
 sub setListHint()
     if m.searchText <> "" then
-        showHint(m.hint, "OK  Info and options      {play}  Resume / play      {right}  Edit search      {rew}{fwd}  Page      *  Options      {back}  End search")
+        showHint(m.hint, "OK  Info and options      {play}  Resume / play      {right}  Edit search      {rew}{fwd}  Page      {back}  End search")
     else if titleSorted() then
-        showHint(m.hint, "OK  Info and options      {play}  Resume / play      {left}  A-Z      {right}  Scroll info      {rew}{fwd}  Page      *  Options      {back}  Home")
+        showHint(m.hint, "OK  Info and options      {play}  Resume / play      {left}  A-Z      {right}  Scroll info      {rew}{fwd}  Page      {back}  Home")
     else
         showHint(m.hint, m.normalHint)
     end if
@@ -936,6 +936,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     if key = "options" then
         showOptions()
+        return true
+    else if key = "OK" and currentNode() = invalid then
+        showOptions()   ' nothing listed (the list reports nothing): sort, search
         return true
     else if key = "play" then
         node = currentNode()
