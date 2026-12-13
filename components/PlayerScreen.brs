@@ -625,9 +625,9 @@ sub buildControls()
             { id: "stepback", icon: "stepback", label: "Back " + m.skipFwd.ToStr() + " s" }
             { id: "rewind", icon: "rewind", label: "Rewind" }
             { id: "playpause", icon: "pause", label: "Pause" }
+            { id: "stop", icon: "stop", label: "Stop" }
             { id: "ffwd", icon: "ffwd", label: "Fast forward" }
             { id: "stepfwd", icon: "stepfwd", label: "Forward " + m.skipFwd.ToStr() + " s" }
-            { id: "stop", icon: "stop", label: "Stop" }
             { id: "audio", icon: "audio", label: "Audio" }
             { id: "info", icon: "info", label: "Recording info" }
             { id: "media", icon: "media", label: "Media info" }

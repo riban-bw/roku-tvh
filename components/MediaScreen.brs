@@ -2239,13 +2239,13 @@ sub openOverlay()
         { id: "prev", icon: "stepback", label: "Previous track" }
         { id: "back", icon: "rewind", label: "Rewind" }
         { id: "playpause", icon: "pause", label: "Pause" }
+        { id: "stop", icon: "stop", label: "Stop" }
         { id: "fwd", icon: "ffwd", label: "Fast forward" }
         { id: "next", icon: "stepfwd", label: "Next track" }
         { id: "shuffle", icon: "shuffle", label: "Shuffle" }
         { id: "search", icon: "search", label: "Search titles" }
         { id: "info", icon: "info", label: "Track info" }
         { id: "playlist", icon: "playlist", label: "Playlist" }
-        { id: "stop", icon: "stop", label: "Stop" }
     ]
     m.ovButtons.removeChildrenIndex(m.ovButtons.getChildCount(), 0)
     n = m.ovDefs.Count()
