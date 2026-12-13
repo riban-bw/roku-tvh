@@ -17,11 +17,12 @@ Because the App only connects to servers you configure, you are solely responsib
 ## 3. Third-Party Software & Services
 
 - Tvheadend: This App is an independent client and is not officially affiliated with, endorsed by, or sponsored by the Tvheadend project.
+  The Tvheadend name and logo belong to the Tvheadend project; the logo is used, unmodified apart from size, to show that the App works with Tvheadend. It is taken from the Tvheadend source code (copyright © Tvheadend Project, licensed under the GNU General Public License version 3).
 - Roku Platform: Your use of Roku hardware and the Roku Channel Store is also governed by Roku's own terms of service and policies.
 
 ## 4. Intellectual Property
 
-All original code, design, and branding associated with riban Tvheadend Client remain the property of riban, subject to any applicable open-source licences if the source code is publicly distributed. All third-party trademarks belong to their respective owners.
+The App is free software, copyright riban, released under the GNU General Public License version 3 or (at your option) any later version: you may copy, change and share it under that licence's terms. The source code and the licence's full text are at https://github.com/riban-bw/roku-tvh. All third-party trademarks belong to their respective owners.
 
 ## 5. Disclaimer of Warranties
 

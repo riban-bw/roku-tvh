@@ -14,7 +14,8 @@
     <script type="text/brightscript" uri="pkg:/components/HomeScreen.brs" />
     <children>
         <Rectangle width="1920" height="1080" color="0x101820FF" />
-        <Label translation="[90,50]" width="1740" text="riban Tvheadend" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+        <Poster translation="[90,46]" width="56" height="56" uri="pkg:/images/tvh_logo.png" />
+        <Label translation="[162,50]" width="1668" text="riban Tvheadend" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
         <Group id="tiles" translation="[150,300]" />
         <Label id="hint" translation="[90,1005]" width="1740"
             font="font:SmallestSystemFont" color="0x7F8C99FF" />

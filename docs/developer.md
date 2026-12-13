@@ -93,6 +93,7 @@ components/ApiTask.*            HTTP calls to Tvheadend, the proxy and TMDB
 components/common/              shared helpers (settings, formatting, dialogs, disk usage, list navigation,
                                 server change messages, timer editor, new timer, time picking)
 proxy/                          MPEG-2 converter, DVD and gapless music service for the server
+images/tvh_logo.png             Tvheadend logo mark (from tvheadend src/webui/static/img/logobig.png, GPL-3.0)
 tools/make_images.py            regenerates button and menu icons, store poster
 tools/screenshot.sh             captures a store screenshot from the Roku
 docs/                           user and developer guides, privacy policy, terms, screenshots

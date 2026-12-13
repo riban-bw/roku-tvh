@@ -33,6 +33,14 @@ riban Tvheadend Client is a Roku app for [Tvheadend](https://tvheadend.org). Use
 - [Developer guide](docs/developer.md): building, sideloading, versioning, publishing, configuring the home menu, and how the code is laid out.
 - [Privacy policy](docs/privacy.md) and [terms of use](docs/terms.md).
 
+## License
+
+Copyright (C) 2026 riban
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+The Tvheadend logo (`images/tvh_logo.png`, and in the channel icon) is copyright the Tvheadend Project, also under the GNU General Public License version 3.
+
 ## Gratitude
 
 If you find this app useful, feel free to make a gesture of your appreciation by [buying me a coffee](https://buymeacoffee.com/riban).
