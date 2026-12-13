@@ -193,11 +193,19 @@ Settings are shown as a table of settings and their values, with the app's versi
 | Live TV stream profile | The Tvheadend stream profile for live TV, chosen from the server's list (or typed) |
 | Ignore when sorting by title | Leading words that title sorts skip, separated by commas (default `The, A, An`) |
 | Resume points | Where the point to resume from is kept: on the Tvheadend server (shared) or on this Roku; see [Notes](#notes) |
-| TMDB API key | A free v3 API key from themoviedb.org, for recording pictures; empty turns this off |
+| TMDB API key | A free v3 API key from themoviedb.org, for recording pictures; empty turns this off. It can also be sent from a computer (see below) |
 | Low disk warning | Free space below which the disk bar turns red, e.g. `50GB`, `500MB`, `1TB` or `10%`; `off` never |
 | DLNA media server | The media server for Video and Music; see [Video and Music](#video-and-music-dlna) |
 | Show music player after | While music plays, seconds without a key press before the app goes to the playing track and shows the full-screen music player (default 20); `off` never |
 | MPEG-2 converter | `auto` (the Tvheadend server, port 9983), `off`, or an address such as `192.168.1.245:9983` |
+
+**Setting the TMDB key without typing it.** The key is 32 characters, slow to type with the remote. Instead, from a computer or phone on the same network, send it with one command (Settings shows it with this Roku's address filled in when you highlight *TMDB API key*):
+
+```
+curl -d '' "http://ROKU_ADDRESS:8060/launch/APP_ID?tmdbKey=YOUR_KEY"
+```
+
+The app opens (or, if it is open, takes the key) and Settings shows the new value. Send `tmdbKey=off` to clear it. Only a v3 API key (32 hex digits) is accepted. The Roku mobile app's keyboard can also be used to type into the on-screen keyboard. If the command does nothing, check that *Settings > System > Advanced system settings > Control by mobile apps* on the Roku is not set to *Disabled*.
 
 ## Notes
 

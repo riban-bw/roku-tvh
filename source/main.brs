@@ -16,10 +16,21 @@ sub Main(args as dynamic)
     globalNode.addField("musicCommand", "string", true)
     ' the track playing ("title  ·  artist"), for the top bar of other screens
     globalNode.addField("musicTitle", "string", false)
+    ' Counted up when a setting is changed from outside the app (see
+    ' applyRemoteSettings): Settings shows the new value.
+    globalNode.addField("configChanged", "integer", false)
 
     screen.CreateScene("MainScene")
     screen.Show()
     memory = watchMemory(port)
+
+    ' Settings sent from a phone or computer on the network, so a long value
+    ' need not be typed with the remote:
+    '   curl -d '' "http://<roku>:8060/launch/<app id>?tmdbKey=<key>"
+    '   curl -d '' "http://<roku>:8060/input?tmdbKey=<key>"   (app running)
+    applyRemoteSettings(args, globalNode)
+    input = CreateObject("roInput")
+    if input <> invalid then input.SetMessagePort(port)
 
     while true
         msg = wait(0, port)
@@ -28,6 +39,9 @@ sub Main(args as dynamic)
         if msgType = "roSGNodeEvent" and msg.getField() = "exitApp" and msg.getData() = true then
             screen.Close()
             return
+        end if
+        if msgType = "roInputEvent" and msg.IsInput() then
+            applyRemoteSettings(msg.GetInfo(), globalNode)
         end if
         if msgType = "roAppMemoryMonitorEvent" or msgType = "roDeviceInfoEvent" then
             onMemoryEvent(msg, memory, globalNode)
@@ -82,4 +96,23 @@ sub onMemoryEvent(msg as object, memory as object, globalNode as object)
         end if
     end if
     if low then globalNode.memoryLow = true
+end sub
+
+' Takes tmdbKey from launch or input parameters. Only a v3 API key (32 hex
+' digits) is accepted, or "off" to clear it: anyone on the network can send
+' these, so nothing else is taken.
+sub applyRemoteSettings(args as dynamic, globalNode as object)
+    if type(args) <> "roAssociativeArray" or args.tmdbKey = invalid then return
+    v = LCase(args.tmdbKey.ToStr().Trim())
+    if v = "off" then
+        v = ""
+    else if not CreateObject("roRegex", "^[0-9a-f]{32}$", "").IsMatch(v) then
+        print "Ignored tmdbKey: not a v3 API key"
+        return
+    end if
+    sec = CreateObject("roRegistrySection", "tvh_config")
+    sec.Write("tmdbKey", v)
+    sec.Flush()
+    print "TMDB API key set from the network"
+    globalNode.configChanged = globalNode.configChanged + 1
 end sub
