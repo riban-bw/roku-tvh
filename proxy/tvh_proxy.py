@@ -116,7 +116,7 @@ def channel_url(opener, uuid):
             if "profile=" not in line:
                 line += ("&" if "?" in line else "?") + "profile=pass"
             return line
-    raise ValueError("tvheadend returned no stream URL")
+    raise ValueError("Tvheadend returned no stream URL")
 
 
 # ---------- ffmpeg ----------
@@ -468,7 +468,7 @@ class Handler(BaseHTTPRequestHandler):
             tvh_get(tvh_opener(user, password), "/api/serverinfo", timeout=10)
         except urllib.error.HTTPError as ex:
             if ex.code in (401, 403):
-                self.send_text(401, "tvheadend login required",
+                self.send_text(401, "Tvheadend login required",
                                {"WWW-Authenticate": 'Basic realm="tvheadend proxy"'})
                 return None
             raise
@@ -546,7 +546,7 @@ class Handler(BaseHTTPRequestHandler):
         except (urllib.error.URLError, ValueError, OSError) as ex:
             log.warning("request %s failed: %s", self.path, ex)
             try:
-                self.send_text(502, "tvheadend request failed: %s" % ex)
+                self.send_text(502, "Tvheadend request failed: %s" % ex)
             except OSError:
                 pass
 
@@ -835,7 +835,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", type=int, default=9983)
     p.add_argument("--bind", default="0.0.0.0")
-    p.add_argument("--tvh", default="http://127.0.0.1:9981", help="tvheadend web address")
+    p.add_argument("--tvh", default="http://127.0.0.1:9981", help="Tvheadend web address")
     p.add_argument("--bitrate", default="5M", help="H.264 bitrate for converted TV (default 5M)")
     p.add_argument("--dvd-bitrate", default="6M", help="H.264 bitrate for DVDs (default 6M)")
     p.add_argument("--single-rate", action="store_true",

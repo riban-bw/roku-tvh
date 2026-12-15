@@ -6,20 +6,20 @@ sub init()
     m.top.findNode("header").text = "Settings      v" + CreateObject("roAppInfo").GetVersion()
     showHint(m.top.findNode("hint"), "OK  Change      Changes are saved immediately      {back}  Home")
     m.fields = [
-        { id: "host", label: "Server address", hint: "The address of your tvheadend server: host name or IP, e.g. 192.168.1.10 - or a full URL such as https://tvh.example.com/tvheadend", secret: false }
-        { id: "port", label: "Port", hint: "HTTP port of the tvheadend web interface (default 9981). Ignored if the address is a full URL.", secret: false }
+        { id: "host", label: "Server address", hint: "The address of your Tvheadend server: host name or IP, e.g. 192.168.1.10 - or a full URL such as https://tvh.example.com/tvheadend", secret: false }
+        { id: "port", label: "Port", hint: "HTTP port of the Tvheadend web interface (default 9981). Ignored if the address is a full URL.", secret: false }
         { id: "user", label: "Username", hint: "Leave empty for no login.", secret: false }
-        { id: "pass", label: "Password", hint: "The tvheadend password for the username above.", secret: true }
+        { id: "pass", label: "Password", hint: "The Tvheadend password for the username above.", secret: true }
         { id: "skipBack", label: "Replay step back (seconds)", hint: "Used by Instant Replay during playback.", secret: false }
         { id: "skipFwd", label: "Step (seconds)", hint: "Used by Right (forward) and Left (back) during playback.", secret: false }
-        { id: "liveProfile", label: "Live TV stream profile", hint: "Name of a tvheadend stream profile, e.g. one that transcodes to H.264 + AAC. Leave empty for the server default.", secret: false }
+        { id: "liveProfile", label: "Live TV stream profile", hint: "Name of a Tvheadend stream profile, e.g. one that transcodes to H.264 + AAC. Leave empty for the server default.", secret: false }
         { id: "sortIgnore", label: "Ignore when sorting by title", hint: "Leading words skipped by the Title A-Z / Z-A sort, separated by commas, e.g. The, A, An. Leave empty to sort on the full title.", secret: false }
-        { id: "resumeShared", label: "Resume points", hint: "Where the point to resume a recording from is kept: on the tvheadend server, shared by every Roku (and Kodi), or on this Roku only.", secret: false }
-        { id: "tmdbKey", label: "TMDB API key (recording pictures)", hint: "A free API key (v3) from themoviedb.org: Settings > API in your account there. Pictures are looked up by title for recordings that tvheadend has none for. Leave empty to turn this off. This product uses the TMDB API but is not endorsed or certified by TMDB.", secret: false }
+        { id: "resumeShared", label: "Resume points", hint: "Where the point to resume a recording from is kept: on the Tvheadend server, shared by every Roku (and Kodi), or on this Roku only.", secret: false }
+        { id: "tmdbKey", label: "TMDB API key (recording pictures)", hint: "A free API key (v3) from themoviedb.org: Settings > API in your account there. Pictures are looked up by title for recordings that Tvheadend has none for. Leave empty to turn this off. This product uses the TMDB API but is not endorsed or certified by TMDB.", secret: false }
         { id: "diskWarn", label: "Low disk warning", hint: "The disk bar under Recordings and Timers turns red when free space falls below this, e.g. 50GB, 500MB, 1TB or 10% (of the disk). off = never.", secret: false }
         { id: "dlnaServer", label: "DLNA media server (Video, Music)", hint: "The address of a DLNA / UPnP media server, e.g. 192.168.1.245:8200 or its description URL. Leave empty to turn Video and Music off.", secret: false }
         { id: "musicIdle", label: "Show music player after", hint: "While music plays, seconds without a key press before the app goes to the playing track and shows the full-screen music player. off = never.", secret: false }
-        { id: "mpeg2Proxy", label: "MPEG-2 converter", hint: "The proxy service that converts MPEG-2 to H.264. auto = the tvheadend server on port 9983; off = never use it; or an address such as 192.168.1.245:9983.", secret: false }
+        { id: "mpeg2Proxy", label: "MPEG-2 converter", hint: "The proxy service that converts MPEG-2 to H.264. auto = the Tvheadend server on port 9983; off = never use it; or an address such as 192.168.1.245:9983.", secret: false }
     ]
     m.kbd = invalid
     m.focusTarget = m.list
@@ -61,7 +61,7 @@ sub buildList()
                 end if
             end if
             if f.id = "resumeShared" then
-                if v = "off" then v = "this Roku only" else v = "shared (tvheadend server)"
+                if v = "off" then v = "this Roku only" else v = "shared (Tvheadend server)"
             end if
             if f.id = "tmdbKey" and v <> "" then v = Left(v, 6) + "..."
             if v = "" and f.id = "tmdbKey" then v = "(off)"
@@ -96,7 +96,7 @@ sub onItemSelected()
     if f.id = "resumeShared" then
         sel = 0
         if m.cfg.resumeShared = "off" then sel = 1
-        showDialog("Resume points", ["Shared: where you stopped is saved on the tvheadend server, so every Roku (and Kodi) resumes from the same point.", "", "This Roku only: saved on this Roku."], ["Shared (tvheadend server)", "This Roku only"], onResumeChoice, sel)
+        showDialog("Resume points", ["Shared: where you stopped is saved on the Tvheadend server, so all Tvheadend clients resumes from the same point.", "", "This Roku only: saved on this Roku."], ["Shared (Tvheadend server)", "This Roku only"], onResumeChoice, sel)
         return
     end if
     openKeyboard(f)
@@ -190,7 +190,7 @@ sub onProfilesResponse()
     end for
     m.profileChoices.Push("*type*")
     labels.Push("Type a name...")
-    showDialog("Live TV stream profile", ["Choose the tvheadend stream profile used for live TV. Pick one that transcodes to H.264 + AAC if your channels are MPEG-2."], labels, onProfileChoice, sel)
+    showDialog("Live TV stream profile", ["Choose the Tvheadend stream profile used for live TV. Pick one that transcodes to H.264 + AAC if your channels are MPEG-2."], labels, onProfileChoice, sel)
 end sub
 
 sub onProfileChoice(idx as integer)
@@ -279,7 +279,7 @@ sub finish()
     if m.cfg.host.Trim() = "" then
         d = CreateObject("roSGNode", "StandardMessageDialog")
         d.title = "Server address needed"
-        d.message = ["Please enter the address of your tvheadend server first."]
+        d.message = ["Please enter the address of your Tvheadend server first."]
         d.buttons = ["OK"]
         d.observeField("buttonSelected", "onKeyboardClosed")
         d.observeField("wasClosed", "onKeyboardClosed")

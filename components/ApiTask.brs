@@ -75,7 +75,7 @@ function listRecordings(cfg as object) as object
 
     json = ParseJson(res.body)
     if json = invalid or type(json.entries) <> "roArray" then
-        return { ok: false, error: "Unexpected response from server (is this tvheadend?)" }
+        return { ok: false, error: "Unexpected response from server (is this Tvheadend?)" }
     end if
 
     recs = []
@@ -874,7 +874,7 @@ end function
 function describeError(res as object) as string
     code = res.code
     if code = 401 then return "Login failed - check the username and password in Settings."
-    if code = 403 then return "Access denied - the tvheadend user needs DVR permissions."
+    if code = 403 then return "Access denied - the Tvheadend user needs DVR permissions."
     if code = 404 then return "Not found (HTTP 404) - check the server address."
     if code > 0 then return "Server returned HTTP " + code.ToStr() + "."
     reason = toStr(res.reason)
