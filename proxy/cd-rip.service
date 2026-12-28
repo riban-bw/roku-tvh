@@ -1,0 +1,12 @@
+[Unit]
+Description=Rip the audio CD in /dev/sr0 to FLAC
+# ai_comment: wait for the USB disk if it has an fstab entry
+RequiresMountsFor=/mnt/2TB_USB
+
+[Service]
+Type=oneshot
+# ai_comment: install-cdrip.sh sets the user
+User=brian
+SupplementaryGroups=cdrom
+ExecStart=/usr/bin/python3 /usr/local/lib/cd-rip/cdrip.py
+Nice=10

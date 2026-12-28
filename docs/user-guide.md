@@ -179,6 +179,15 @@ If the server has a DVD drive (e.g. USB) and runs the MPEG-2 converter, a **DVD*
 - Only one Roku should use the DVD drive at a time.
 - 25 frame/s film can judder a little on a 60 Hz TV. If the Roku offers *Auto-adjust display refresh rate* (Settings > Display type), turn it on.
 
+## CD ripping
+
+Audio CDs inserted in the server's drive (`/dev/sr0`) are copied to `/mnt/2TB_USB/audio/flac/<artist>/<album>/01. <track name>.flac`, then ejected. A disc that is already there is ejected without ripping; an interrupted rip continues with the missing tracks. Names come from [MusicBrainz](https://musicbrainz.org); a disc it does not know goes in `Unknown Artist`. Install on the server, from the `proxy` folder:
+
+```sh
+sudo sh install-cdrip.sh
+journalctl -fu cd-rip   # progress and errors
+```
+
 ## Settings
 
 Settings are shown as a table of settings and their values, with the app's version in the title. The panel at the bottom describes the highlighted setting. **OK** changes it; changes are saved straight away. **Back** returns to the home menu.
