@@ -1,2 +1,2 @@
-# ai_comment: start the ripper when a disc with audio tracks is inserted in sr0
+# Start the ripper when a disc with audio tracks is inserted in sr0
 ACTION=="change", SUBSYSTEM=="block", KERNEL=="sr0", ENV{ID_CDROM_MEDIA_TRACK_COUNT_AUDIO}=="?*", RUN+="/usr/bin/systemctl --no-block start cd-rip.service"

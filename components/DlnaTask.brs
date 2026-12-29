@@ -232,6 +232,13 @@ function gatherInto(control as string, id as string, depth as integer, out as ob
         if r.items.Count() = 0 or start >= r.total then exit while
     end while
     if depth > 0 then
+        ordered = []
+        combined = []
+        for each f in folders
+            if Left(f.title, 5) = "- All" then combined.Push(f) else ordered.Push(f)
+        end for
+        ordered.Append(combined)
+        folders = ordered
         for each f in folders
             if out.Count() >= limit then exit for
             gatherInto(control, f.id, depth - 1, out, limit)
@@ -249,16 +256,46 @@ end function
 function browse(control as string, id as string, start as integer, count as integer, lite = false as boolean) as object
     filter = "*"
     if lite then filter = "dc:title,@childCount"
-    return soapBrowse(control, id, "BrowseDirectChildren", start, count, filter)
+    r = soapBrowse(control, id, "BrowseDirectChildren", start, count, filter)
+    if lite or not r.ok then return r
+    if not isAlbumFolder(control, id, start, r) then return r
+    t = soapBrowse(control, id, "BrowseDirectChildren", start, count, filter, "+upnp:originalTrackNumber,+dc:title")
+    if not t.ok or t.items.Count() <> r.items.Count() then return r
+    for each it in t.items
+        it.byTrack = true
+    end for
+    return t
 end function
 
-function soapBrowse(control as string, id as string, flag as string, start as integer, count as integer, filter = "*" as string) as object
+function isAlbumFolder(control as string, id as string, start as integer, page as object) as boolean
+    if page.total > 600 or not isOneAlbum(page.items) then return false
+    if start = 0 and page.items.Count() >= page.total then return true
+    all = soapBrowse(control, id, "BrowseDirectChildren", 0, 600)
+    return all.ok and isOneAlbum(all.items)
+end function
+
+function isOneAlbum(items as object) as boolean
+    album = ""
+    numbered = false
+    for each it in items
+        if it.kind = "folder" or it.kind = "video" then return false
+        if it.kind = "audio" then
+            if it.album = "" then return false
+            if album <> "" and it.album <> album then return false
+            album = it.album
+            if it.track > 0 then numbered = true
+        end if
+    end for
+    return numbered
+end function
+
+function soapBrowse(control as string, id as string, flag as string, start as integer, count as integer, filter = "*" as string, sort = "+dc:title" as string) as object
     body = "<?xml version=" + q("1.0") + " encoding=" + q("utf-8") + "?>"
     body = body + "<s:Envelope xmlns:s=" + q("http://schemas.xmlsoap.org/soap/envelope/") + " s:encodingStyle=" + q("http://schemas.xmlsoap.org/soap/encoding/") + ">"
     body = body + "<s:Body><u:Browse xmlns:u=" + q("urn:schemas-upnp-org:service:ContentDirectory:1") + ">"
     body = body + "<ObjectID>" + xmlEscape(id) + "</ObjectID><BrowseFlag>" + flag + "</BrowseFlag><Filter>" + xmlEscape(filter) + "</Filter>"
     body = body + "<StartingIndex>" + start.ToStr() + "</StartingIndex><RequestedCount>" + count.ToStr() + "</RequestedCount>"
-    body = body + "<SortCriteria>+dc:title</SortCriteria></u:Browse></s:Body></s:Envelope>"
+    body = body + "<SortCriteria>" + xmlEscape(sort) + "</SortCriteria></u:Browse></s:Body></s:Envelope>"
     r = httpPost(control, body, ["SOAPAction:" + q("urn:schemas-upnp-org:service:ContentDirectory:1#Browse"), "Content-Type:text/xml; charset=" + q("utf-8")])
     if r.code <> 200 then return { ok: false, error: "The media server did not answer (" + r.code.ToStr() + ")." }
     env = CreateObject("roXMLElement")

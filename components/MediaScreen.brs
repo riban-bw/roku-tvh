@@ -2437,6 +2437,9 @@ end sub
 function inTitleOrder() as boolean
     n = m.items.Count()
     if n < 2 then return false
+    for each it in m.items
+        if it.byTrack = true then return false
+    end for
     outI = 0
     outC = 0
     prevI = ""

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# ai_comment: Rips an audio CD to <root>/<artist>/<album>/NN. <track>.flac, unless it is
-# ai_comment: already there. Track names come from MusicBrainz. Needs cdparanoia and flac.
+# Rips an audio CD to <root>/<artist>/<album>/NN. <track>.flac, unless it is
+# already there. Track names come from MusicBrainz. Needs cdparanoia and flac.
 import argparse
 import base64
 import fcntl
@@ -19,7 +19,7 @@ import urllib.request
 
 log = logging.getLogger("cdrip")
 
-# ai_comment: Linux CD-ROM ioctls (linux/cdrom.h)
+# Linux CD-ROM ioctls (linux/cdrom.h)
 CDROMREADTOCHDR, CDROMREADTOCENTRY, CDROMEJECT = 0x5305, 0x5306, 0x5309
 CDROM_DRIVE_STATUS, CDROM_DISC_STATUS, CDROM_LOCKDOOR = 0x5326, 0x5327, 0x5329
 CDS_DISC_OK, CDS_AUDIO, CDS_MIXED = 4, 100, 105
@@ -36,15 +36,15 @@ def wait_for_disc(fd, timeout=30):
 
 
 def toc_entry(fd, track):
-    # ai_comment: struct cdrom_tocentry; returns (is a data track, start sector)
+    # struct cdrom_tocentry; returns (is a data track, start sector)
     buf = struct.pack("BBBxiB3x", track, 0, CDROM_LBA, 0, 0)
     _, adr_ctrl, _, lba, _ = struct.unpack("BBBxiB3x", fcntl.ioctl(fd, CDROMREADTOCENTRY, buf))
     return bool((adr_ctrl >> 4) & 4), lba
 
 
 def read_toc(fd):
-    # ai_comment: (first track, last audio track, {track: offset}, leadout), offsets as
-    # ai_comment: MusicBrainz counts them (sector + 150)
+    # (first track, last audio track, {track: offset}, leadout), offsets as
+    # MusicBrainz counts them (sector + 150)
     first, last = struct.unpack("BB", fcntl.ioctl(fd, CDROMREADTOCHDR, bytes(2)))
     offsets, leadout = {}, None
     for t in range(first, last + 1):
@@ -52,7 +52,7 @@ def read_toc(fd):
         if not data:
             offsets[t] = lba + 150
         elif offsets:
-            # ai_comment: "enhanced" CD: the data session starts 11400 sectors after the audio
+            # "enhanced" CD: the data session starts 11400 sectors after the audio
             leadout = lba - 11400 + 150
             break
     if not offsets:
@@ -63,7 +63,7 @@ def read_toc(fd):
 
 
 def disc_id(first, last, offsets, leadout):
-    # ai_comment: the MusicBrainz disc ID algorithm
+    # the MusicBrainz disc ID algorithm
     text = "%02X%02X%08X" % (first, last, leadout)
     text += "".join("%08X" % offsets.get(t, 0) for t in range(1, 100))
     digest = hashlib.sha1(text.encode()).digest()
@@ -75,7 +75,7 @@ def credit(artists):
 
 
 def pick_release(data, did, count):
-    # ai_comment: prefer a release listing this exact disc, else one with the same track count
+    # prefer a release listing this exact disc, else one with the same track count
     releases = sorted(data.get("releases", []), key=lambda r: (r.get("date") or "9999", r.get("id", "")))
     for exact in (True, False):
         for rel in releases:
@@ -97,8 +97,8 @@ def pick_release(data, did, count):
 
 
 def lookup(did, first, last, offsets, leadout):
-    # ai_comment: None if MusicBrainz does not know the disc; raises if it cannot be asked,
-    # ai_comment: so that a network fault does not file a known album as "Unknown"
+    # None if MusicBrainz does not know the disc; raises if it cannot be asked,
+    # so that a network fault does not file a known album as "Unknown"
     toc = "+".join(str(n) for n in [first, last, leadout] + [offsets[t] for t in sorted(offsets)])
     url = ("https://musicbrainz.org/ws/2/discid/%s?toc=%s&inc=artist-credits+recordings"
            "&fmt=json&cdstubs=no" % (did, toc))
@@ -119,7 +119,7 @@ def lookup(did, first, last, offsets, leadout):
 
 
 def safe(name, limit=180):
-    # ai_comment: a file name valid on ext4, NTFS and exFAT
+    # a file name valid on ext4, NTFS and exFAT
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name)
     name = name.encode()[:limit].decode("utf-8", "ignore")
     return name.strip(" .") or "Unknown"
@@ -132,12 +132,12 @@ def existing(folder, number):
 def rip_track(device, number, path, tags):
     wav, part = path + ".wav", path + ".part"
     try:
-        # ai_comment: -X fails on a skip instead of keeping a damaged track
+        # -X fails on a skip instead of keeping a damaged track
         subprocess.run(["cdparanoia", "-q", "-X", "-d", device, str(number), wav], check=True)
         cmd = ["flac", "--silent", "--best", "--verify", "-f", "-o", part]
         cmd += ["--tag=%s=%s" % (k, v) for k, v in tags.items() if v]
         subprocess.run(cmd + [wav], check=True)
-        os.replace(part, path)   # ai_comment: only a complete file gets the final name
+        os.replace(part, path)   # only a complete file gets the final name
     finally:
         for f in (wav, part):
             if os.path.exists(f):
@@ -149,7 +149,7 @@ def rip(device, root, fd):
     did = disc_id(first, last, offsets, leadout)
     numbers = sorted(offsets)
 
-    # ai_comment: a disc ripped here before is recognised by its marker, even offline
+    # a disc ripped here before is recognised by its marker, even offline
     for marker in glob.glob(os.path.join(glob.escape(root), "*", "*", ".discid-" + glob.escape(did))):
         if all(existing(os.path.dirname(marker), n) for n in numbers):
             log.info("already ripped: %s", os.path.dirname(marker))
@@ -205,7 +205,7 @@ def main():
     p.add_argument("--no-eject", action="store_true")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    # ai_comment: without this an unplugged USB disk would fill the system disk
+    # without this an unplugged USB disk would fill the system disk
     if not os.path.ismount(args.mount):
         log.error("%s is not mounted", args.mount)
         return 1
